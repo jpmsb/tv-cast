@@ -7,7 +7,7 @@ from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, QSize,
 from PyQt6.QtGui import QColor, QIcon, QImage, QLinearGradient, QPainter, QPen, QPolygonF
 from PyQt6.QtNetwork import QAbstractSocket, QNetworkInterface
 
-import koditv, pcfiles, pcremote, playto, tvcast
+import koditv, pcbt, pcfiles, pcremote, pcstat, pcterm, playto, tvcast
 from i18n import tr
 from tv import KEYS, MEDIA
 
@@ -28,6 +28,7 @@ def encoded(image, kind: str, quality: int = -1) -> bytes:
 class Phone:
     def __init__(self, win):
         self.win = win; self.pc_key = ""; self.gate = pcremote.PairGate(); self.files = pcfiles.Files(play=self._play_file)
+        self.stats = pcstat.Stats(); self.term = pcterm.Terminal(); self.bt = pcbt.Bluetooth()
         self._app_icon: dict[int, bytes] = {}; self._pc_icons: dict[str, bytes] = {}; self._net: tuple[float, str, list] = (-math.inf, "", [])
 
     def call_ui(self, fn): return self.win.call_ui(fn)
@@ -43,7 +44,7 @@ class Phone:
                 "fg": w.fg, "err": {"n": w.err_seq, "msg": w.err_msg}, "kb": w.kb, "yt": w.yt_mode(), "theme": w.theme_snapshot(), "https_port": w.web.sport if w.web else None,
                 "airrx": w.airrx_state(), "elem": w.elem_state(), "screen": w.screen_state(), "down_tv": w.player.down_tv if koditv.available() else None,
                 "onpower": {"value": w.onpower, "options": w.onpower_options()},
-                "pc": {"enabled": w.pc_pref, "ready": w.pc.ready, "info": w.pc_status()}, "files": {"enabled": w.files_pref},
+                "pc": {"enabled": w.pc_pref, "ready": w.pc.ready, "info": w.pc_status(), "term": w.term_pref}, "files": {"enabled": w.files_pref},
                 "cast": {"running": w.casting(), "stopping": w.cast_stopping, "info": w.cast_info.text()}, "settings": w.cast_settings(), "options": w.cast_options()}
 
     def net(self) -> list[dict]:
@@ -214,13 +215,43 @@ class Phone:
         if not w.pc_pref: return fail(tr("Turn it on in the computer app: Connect the phone › Allow controlling this computer"))
         if not d.get("_secure"): return fail(tr("The computer control only works through the HTTPS link"))
         if not d.get("_pc"): return {**fail(tr("This phone is not authorized: tap Authorize this phone")), "auth": False}
-        if not w.web or not w.pc.ready: return fail(w.pc.error or tr("Allow the control in the KDE dialog, on the computer"))
+        if not w.web: return fail(tr("phone access turned off"))
+        if do == "stat": return {"ok": True, "stat": self.stats.read()}
+        if do == "bt": return self._pc_bt(d)
+        if do == "term": return self._pc_term(d)
+        if not w.pc.ready: return fail(w.pc.error or tr("Allow the control in the KDE dialog, on the computer"))
         if do == "pwfocus": return w.pwatch.wait(d.get("was") is True, kind=d["kind"] if type(d.get("kind")) is int else None)
         if do == "pwdetect": return w.set_pwdetect(d.get("on") is True)
         if do == "appfav": return self._pc_fav(d.get("id"), d.get("on") is True)
         r = w.pc.handle(d)
         if do == "apps": r["favs"] = self._pc_favs()
         return r
+
+    def _pc_bt(self, d: dict) -> dict:
+        """The list, which answers when something changes, or a request about Bluetooth."""
+        if "cmd" not in d:
+            r = self.bt.wait(d.get("ver") if type(d.get("ver")) is int else None)
+            return {"ok": True, **r} if r else fail(tr("Bluetooth did not answer on the computer"))
+        try: return {"ok": True} if self.bt.send(d) else fail(tr("Bluetooth did not answer on the computer"))
+        except ValueError as e: return fail(tr("invalid value: {name}", name=e))
+
+    def term_on(self) -> bool: return self.win.pc_pref and self.win.term_pref and bool(self.win.web)
+
+    def _pc_term(self, d: dict) -> dict:
+        w, t, op = self.win, self.term, d.get("op")
+        if not self.term_on(): return {**fail(tr("Turn it on in the computer app: Connect the phone › Allow the terminal")), "off": True}
+        size = [d.get(k) for k in ("cols", "rows")]
+        if op in ("open", "size") and not all(type(x) is int for x in size): return fail(tr("invalid request"))
+        if op == "open":
+            try: new = t.open(*size)
+            except OSError as e: return fail(e)
+            if new: self.call_ui(lambda: w.notify(tr("Terminal opened"), tr("The phone {ip} opened a terminal on this computer", ip=d["_ip"])))
+            return {"ok": True, "new": new}
+        if op == "size": t.resize(*size); return {"ok": True}
+        if op == "close": t.close(); return {"ok": True}
+        if op != "in" or not isinstance(d.get("text"), str): return fail(tr("invalid request"))
+        if "\r" in d["text"] and t.idle(): w.pc.follow()
+        return {"ok": True} if t.write(d["text"]) else fail(tr("The terminal is closed"))
 
     def _pc_favs(self) -> list[str]:
         """Until the first change they are the browser, the files and the settings."""

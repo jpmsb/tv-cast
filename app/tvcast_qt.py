@@ -330,6 +330,8 @@ class PhoneDialog(QDialog):
         self.host = QLabel(""); self.host.setAlignment(Qt.AlignmentFlag.AlignCenter); self.host.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse); v.addWidget(self.host)
         self.hint = QLabel(""); self.hint.setObjectName("cap"); self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter); self.hint.setWordWrap(True); v.addWidget(self.hint)
         self.pc = QCheckBox(tr("Allow controlling this computer (HTTPS link only)")); self.pc.setChecked(win.pc_pref); self.pc.toggled.connect(win.set_pc_control); v.addWidget(self.pc)
+        self.term = QCheckBox(tr("Allow the terminal (HTTPS link only)")); self.term.setChecked(win.term_pref); self.term.toggled.connect(win.set_term); v.addWidget(self.term)
+        self.term.setToolTip(tr("An authorized phone can run any command as your user. Needs the computer control."))
         self.files = QCheckBox(tr("Allow opening and organizing files (HTTPS link only)")); self.files.setChecked(win.files_pref); self.files.toggled.connect(win.set_files); v.addWidget(self.files)
         self.files.setToolTip(tr("Home folder and USB drives, only on authorized phones. Hidden items never appear."))
         self.pcinfo = QLabel(""); self.pcinfo.setObjectName("cap"); self.pcinfo.setAlignment(Qt.AlignmentFlag.AlignCenter); self.pcinfo.setWordWrap(True); v.addWidget(self.pcinfo)
@@ -344,6 +346,7 @@ class PhoneDialog(QDialog):
         self.sec.setEnabled(https_ok); self.sec.setToolTip("" if https_ok else tr("HTTPS unavailable (openssl missing or ports in use)"))
         link = self.win.web_link(); on = bool(link)
         self.pc.blockSignals(True); self.pc.setChecked(self.win.pc_pref); self.pc.blockSignals(False)
+        self.term.blockSignals(True); self.term.setChecked(self.win.term_pref); self.term.blockSignals(False); self.term.setEnabled(self.win.pc_pref)
         self.files.blockSignals(True); self.files.setChecked(self.win.files_pref); self.files.blockSignals(False)
         self.pcinfo.setText(self.win.pc_status()); self.pcinfo.setVisible(bool(self.pcinfo.text()))
         for w in (self.qr, self.host, self.title): w.setVisible(on or w is self.qr)
@@ -1173,7 +1176,7 @@ class Win(QMainWindow):
         self._probe_n = 0; self._cast_live = False; self.cast_stopping = False; self.web = None
         self._recon = None; self._tv_power = None; self._tv_left = None; self._netlog = None
         self.onpower = ""; self.onpower_label = ""; self._tv_was_off = False; self._down_since = self._down_last = 0.0
-        self.files_pref = False; self.phone = Phone(self)
+        self.files_pref = self.term_pref = False; self.phone = Phone(self)
         self.pc_pref = False; self.pc = pcremote.PcControl(lambda: ui(self._pc_changed)); self.pwatch = pwfocus.PasswordWatch(); self.pw_pref = self.a11y_mine = False; self.pcask = None
         self._port = (0.0, None); self._scr_lock = threading.Lock(); self._desk = False; self._desk_t = 0.0; self._media_app = ""; self._desk_prev = str(tvcast.load_cfg().get("pc_prim") or "")
         self.pc.tv_out = lambda: (self.tv_port() or ("", 0))[0]; self.pc.tv_on = lambda: bool(self.tv) and self.on_pc_screen(); self.pc_favs = None
@@ -1954,7 +1957,7 @@ class Win(QMainWindow):
     def _restore(self, d):
         try:
             self.onpower, self.onpower_label = str(d.get("onpower") or ""), str(d.get("onpower_label") or ""); self.fill_onpower()
-            self.pc_pref = d.get("pcctl") is True; f = d.get("pcfavs"); self.pc_favs = [i for i in f if isinstance(i, str)][:24] if isinstance(f, list) else None; self.pw_pref = d.get("pwdetect") is True; self.a11y_mine = d.get("a11y_mine") is True; self.files_pref = d.get("files") is True
+            self.pc_pref = d.get("pcctl") is True; f = d.get("pcfavs"); self.pc_favs = [i for i in f if isinstance(i, str)][:24] if isinstance(f, list) else None; self.pw_pref = d.get("pwdetect") is True; self.a11y_mine = d.get("a11y_mine") is True; self.files_pref = d.get("files") is True; self.term_pref = d.get("term") is True
             d = migrate_source(d)
             if d.get("encv") != 2: d = {**d, "enc": 1}   # the GPU became the default
             if "preset" in d: self.preset.setCurrentIndex(d["preset"])
@@ -1981,7 +1984,7 @@ class Win(QMainWindow):
     def _save(self):
         # Mirroring asked by the phone changes these controls for a while. What the user chose is what gets saved.
         mon, custom, transp, audio, enc = getattr(self, "_mirror_prev", None) or (self.mon.currentIndex(), self.custom.currentText(), self.transp.currentIndex(), self.audio.isChecked(), self.encsel.currentIndex())
-        tvcast.save_cfg(gui={"srcv": 2, "encv": 2, "pcctl": self.pc_pref, "pcfavs": self.pc_favs, "pwdetect": self.pw_pref, "a11y_mine": self.a11y_mine, "files": self.files_pref, "onpower": self.onpower, "onpower_label": self.onpower_label, "mon": mon, "custom": custom, "preset": self.preset.currentIndex(),
+        tvcast.save_cfg(gui={"srcv": 2, "encv": 2, "pcctl": self.pc_pref, "pcfavs": self.pc_favs, "pwdetect": self.pw_pref, "a11y_mine": self.a11y_mine, "files": self.files_pref, "term": self.term_pref, "onpower": self.onpower, "onpower_label": self.onpower_label, "mon": mon, "custom": custom, "preset": self.preset.currentIndex(),
                              "width": self.width.currentIndex(), "kbps": self.kbps.value(), "fps": self.fps.value(),
                              "audio": audio, "transp": transp, "enc": enc,
                              "split": self.split.isChecked(), "abr": self.abr.isChecked(), "autostart": self.autostart.isChecked(),
@@ -2343,6 +2346,8 @@ class Win(QMainWindow):
 
     def apply_pc(self):
         self._pw_apply()
+        if not self.phone.term_on(): bg(self.phone.term.close)
+        if not self.pc_pref or not self.web: bg(self.phone.bt.stop)
         if self.pc_pref and self.web: self.pc.start()
         elif self._desk and self.pc.ready: bg(lambda: (self.pc.screen("leave"), self.pc.stop(), ui(self._pc_changed)))      # gives the windows back before losing the control
         else: self.pc.stop()
@@ -2372,6 +2377,10 @@ class Win(QMainWindow):
         def save(): self.pw_pref = on; self.a11y_mine = on and (self.a11y_mine or not was); self._save(); self._pw_apply(); return {"ok": True, "on": on}
         return self.call_ui(save)
 
+    def set_term(self, on):
+        self.term_pref = bool(on); self._save(); self._pc_changed()
+        if not on: bg(self.phone.term.close)
+
     def set_files(self, on): self.files_pref = bool(on); self._save(); self._pc_changed()
 
     def ask_phone(self, r):
@@ -2381,6 +2390,7 @@ class Win(QMainWindow):
     def _pc_ask(self, r):
         if self.pcask: self.pcask.close()
         what = tr("mouse and keyboard and your files") if self.pc_pref and self.files_pref else tr("mouse and keyboard") if self.pc_pref else tr("your files")
+        if self.pc_pref and self.term_pref: what = tr("{what}, with a terminal", what=what)
         b = self.pcask = QMessageBox(QMessageBox.Icon.Question, tr("TV Cast: authorize phone"), tr("The phone {ip} wants to use this computer: {what}.\n\nCode: {code}", ip=r["ip"], what=what, code=r["code"]))
         b.setInformativeText(tr("Allow it only if the same code is showing on your phone."))
         yes = b.addButton(tr("Allow"), QMessageBox.ButtonRole.AcceptRole); no = b.addButton(tr("Refuse"), QMessageBox.ButtonRole.RejectRole)
@@ -2528,7 +2538,7 @@ class Win(QMainWindow):
             try: self.cast.wait(timeout=8)
             except subprocess.TimeoutExpired: self.cast.kill()
         if self.web: self.web.stop(); self.web = None
-        self.pc.stop(); self.pwatch.stop()
+        self.pc.stop(); self.pwatch.stop(); self.phone.bt.stop(); self.phone.term.close()
         self.pump.close()
         if self.tv: self.tv.on_close = None; self.tv.close()
         if self.tray: self.tray.hide()
