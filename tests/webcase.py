@@ -35,6 +35,7 @@ class Core:
     def play_state(self): return {"active": False, "state": "IDLE"}
     def pwa_icon(self, n): return b""
     def take(self, d): self.calls.append(d); return dict(self.reply)
+    def screen_action(self, show): return self.take({"do": "screen", "show": show})
     action = play_action = kodi_action = mouse_action = pc_action = files_action = take
 
 
