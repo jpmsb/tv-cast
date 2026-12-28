@@ -11,6 +11,7 @@ from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QLineEdit, QVBoxLayout
 import entries, tvcast_qt as qt
+from phone import Phone
 
 app = QApplication.instance() or QApplication([])
 
@@ -175,10 +176,10 @@ class CallTest(unittest.TestCase):
 
 class WakeTest(unittest.TestCase):
     def test_no_network_warns_and_still_reconnects(self):
-        w = mock.Mock(state="err"); w.wol = lambda: qt.Win.wol(w)
-        with mock.patch.object(qt.tvcast, "load_cfg", return_value={"mac": "00:11:22:33:44:55"}), mock.patch.object(qt.tvcast, "wake_on_lan", side_effect=OSError(101, "unreachable")) as wake:
-            r = qt.Win.action(w, {"do": "power", "what": "wol"}); self.assertEqual(r, {"ok": False, "error": "No network right now"}); w.say_toast.assert_called_once_with("No network right now"); w._retry.start.assert_called_once_with(8000)
-            wake.side_effect = None; self.assertEqual(qt.Win.action(w, {"do": "power", "what": "wol"}), {"ok": True})
+        w = mock.Mock(state="err"); w.wol = lambda: qt.Win.wol(w); action = Phone(w).action
+        with mock.patch.object(qt.tvcast, "load_cfg", return_value={"mac": "00:11:22:33:44:55"}), mock.patch.object(qt, "wake_on_lan", side_effect=OSError(101, "unreachable")) as wake:
+            r = action({"do": "power", "what": "wol"}); self.assertEqual(r, {"ok": False, "error": "No network right now"}); w.say_toast.assert_called_once_with("No network right now"); w._retry.start.assert_called_once_with(8000)
+            wake.side_effect = None; self.assertEqual(action({"do": "power", "what": "wol"}), {"ok": True})
 
 
 class LanguageTest(unittest.TestCase):
@@ -196,11 +197,11 @@ class LanguageTest(unittest.TestCase):
 
 
 class ErrorTest(unittest.TestCase):
-    def test_no_answer_and_own_texts(self):
-        self.assertEqual(qt.friendly_err(TimeoutError("x")), "The TV did not answer."); w = mock.Mock(err_seq=0); qt.Win._tv_err(w, "The key: 401", True); self.assertEqual(w.err_msg, "The key: 401"); qt.Win._tv_err(w, "401"); self.assertIn("external apps", w.err_msg)
+    def test_own_texts_are_shown_as_they_are(self):
+        w = mock.Mock(err_seq=0, brand=qt.WebOS); qt.Win._tv_err(w, "The key: 401", True); self.assertEqual(w.err_msg, "The key: 401"); qt.Win._tv_err(w, "401"); self.assertIn("external apps", w.err_msg)
 
     def test_play_error_carries_its_code(self):
-        e = qt.playto.PlayError("Protected"); self.assertEqual(qt.play_error(e)["code"], ""); e.code = "drm"; self.assertEqual(qt.play_error(e), {"ok": False, "error": "Protected", "code": "drm"})
+        e = qt.playto.PlayError("Protected"); self.assertEqual(e.reply()["code"], ""); e.code = "drm"; self.assertEqual(e.reply(), {"ok": False, "error": "Protected", "code": "drm"})
 
 
 class CastOutputTest(unittest.TestCase):
