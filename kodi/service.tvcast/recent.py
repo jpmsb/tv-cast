@@ -21,8 +21,16 @@ def key(*parts):
     return hashlib.md5("\n".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
+def made_up(title, address):
+    """Whether Kodi took the title from the end of the address of a plugin that gave none, such as "play" of plugin://x/play/?id=1."""
+    return address.startswith("plugin://") and title == urllib.parse.unquote(urllib.parse.urlsplit(address).path).rstrip("/").rsplit("/", 1)[-1]
+
+
 def tidy(name):
-    """A readable title for a file that has no title in Kodi: "A.Film.2026.2160p.x265" becomes "A Film (2026)"."""
+    """A readable title for a file that has no title in Kodi: "A.Film.2026.2160p.x265" becomes "A Film (2026)" and "A.Show.S01E02.1080p", "A Show S01E02"."""
+    m = re.match(r"(.+?)[ ._-]+(s\d{1,2}[ ._-]?e\d{1,3})\b", name, re.I)
+    if m:
+        return "%s %s" % (re.sub(r"[ ._]+", " ", m.group(1)).strip(" -[("), m.group(2).upper())
     m = re.match(r"(.+)[ ._]*[\[( ._]((?:19|20)\d\d)[\]) ._]+.*\b(?:\d{3,4}p|4k|x26[45]|h\.?26[45]|web|bluray|bdrip|remux|hdr)\b", name, re.I)
     if m:
         return "%s (%s)" % (re.sub(r"[ ._]+", " ", m.group(1)).strip(" -"), m.group(2))
@@ -69,6 +77,9 @@ class Recent:
                 self.items = [e for e in json.load(f) if isinstance(e, dict) and {"id", "title", "play", "pos", "dur"} <= e.keys()]
         except (OSError, ValueError, TypeError):
             self.items = []
+        for e in self.items:
+            if e.get("file") and made_up(e["title"], e["play"]):
+                e.update(title=tidy(os.path.splitext(urllib.parse.unquote(e["file"]))[0]), guess=True)
 
     def _save(self):
         tmp = self.path + ".new"
@@ -94,6 +105,8 @@ class Recent:
             first = not old or self.items[0] is not old
             if old:
                 self.items.remove(old)
+                if video.get("guess") and not old.get("guess"):          # opened again by an address without the details
+                    video = dict(video, guess=False, **{k: old.get(k) or "" for k in ("title", "sub", "art")})
             self.items.insert(0, dict(video, pos=int(pos), dur=int(dur), at=int(time.time())))
             del self.items[KEEP:]
             self.dirty = True
