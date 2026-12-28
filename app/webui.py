@@ -62,6 +62,7 @@ def _with_seen(ips, meta, keep=8):
     return sorted(set(ips) | set([i for i in seen if i not in ips][:max(0, keep - len(ips))]))
 
 
+XTERM = ("/xterm/xterm.js", "/xterm/xterm.css", "/xterm/addon-fit.js")
 ALIVE = b"event: ka\ndata: 1\n\n"          # a named event, so the page can tell a quiet connection from a dead one
 _cert_lock = threading.Lock()
 
@@ -319,6 +320,8 @@ class WebUI:
                 if path == "/api/state": return self._json(web.core.call_ui(web.core.snapshot))
                 if path == "/api/events": return self._events()
                 if path == "/api/ws": return self._ws()
+                if path == "/api/pc/term": return self._term()
+                if path in XTERM: return self._send(200, (WEB_DIR / path[1:]).read_bytes(), "text/css" if path.endswith("css") else "text/javascript", (("Cache-Control", "private, max-age=86400"),))
                 if path == "/api/kodi/events": return self._kodi_events()
                 if path.startswith("/api/kodi/art/"):     # small cover of an item listed in Kodi, 404 while Kodi does not have it
                     jpg = web.core.kodi_art(path[14:])
@@ -401,6 +404,22 @@ class WebUI:
                         self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError, OSError, TimeoutError): pass
                 finally: nav.unwatch()
+
+            def _term(self):
+                """Output of the terminal, from where the phone stopped. What is typed comes by POST."""
+                if not self._pc_ok() or not web.core.term_on(): return self._json({"ok": False, "error": tr("unavailable")}, 403)
+                m = re.fullmatch(r"(\d{1,9}):(\d{1,15})", self.headers.get("Last-Event-ID") or parse_qs(urlparse(self.path).query).get("at", [""])[0]); g, pos = (int(m[1]), int(m[2])) if m else (0, 0)
+                self.send_response(200); self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store"); self.send_header("Connection", "close"); self.end_headers(); self.close_connection = True
+                try:
+                    while not web.stopped and web.core.term_on():
+                        r = web.core.term.wait(g, pos)
+                        if web.stopped: break
+                        if r: g, pos = r["g"], r["pos"]; self.wfile.write(f"id: {g}:{pos}\ndata: {json.dumps(r)}\n\n".encode())
+                        else: self.wfile.write(ALIVE)
+                        self.wfile.flush()
+                        if r and not r["on"]: break
+                except (BrokenPipeError, ConnectionResetError, OSError, TimeoutError): pass
 
             # ---- WebSocket only for the mouse: movements do not wait for an answer, so the round trip of the Wi-Fi does not matter
             def _ws(self):
