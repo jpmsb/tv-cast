@@ -1,0 +1,1211 @@
+--- a/resources/language/resource.language.pt_br/strings.po
++++ b/resources/language/resource.language.pt_br/strings.po
+@@ -29,7 +29,7 @@
+ 
+ msgctxt "#30005"
+ msgid "Max download rate, kB/s"
+-msgstr "Taxa de download máx. (kB/S)"
++msgstr "Taxa de download máx. (kB/s)"
+ 
+ msgctxt "#30006"
+ msgid "Listen port, min"
+@@ -69,11 +69,11 @@
+ 
+ msgctxt "#30016"
+ msgid "Redefine providers timeout"
+-msgstr "Tempo limite do provedor"
++msgstr "Redefinir o tempo limite dos provedores"
+ 
+ msgctxt "#30017"
+ msgid "Enabled (might lead to slow speed)"
+-msgstr "Habilitado (use por sua conta e risco)"
++msgstr "Habilitado (pode reduzir a velocidade)"
+ 
+ msgctxt "#30018"
+ msgid "Timeout, seconds"
+@@ -97,7 +97,7 @@
+ 
+ msgctxt "#30025"
+ msgid "Limit rates after initial buffering only"
+-msgstr "Limitar as taxas apenas após a buffer inicial"
++msgstr "Limitar as taxas somente após o buffer inicial"
+ 
+ msgctxt "#30026"
+ msgid "Library path"
+@@ -109,7 +109,7 @@
+ 
+ msgctxt "#30028"
+ msgid "Download after play was stopped"
+-msgstr "Continuar a baixar após parar a reprodução"
++msgstr "Continuar baixando após parar a reprodução"
+ 
+ msgctxt "#30029"
+ msgid "Session saving frequency, seconds"
+@@ -133,19 +133,19 @@
+ 
+ msgctxt "#30034"
+ msgid "Default view for Movies"
+-msgstr "Vista padrão para Filmes"
++msgstr "Visualização padrão para Filmes"
+ 
+ msgctxt "#30035"
+ msgid "Default view for TV Shows"
+-msgstr "Vista padrão para Seriados"
++msgstr "Visualização padrão para Séries"
+ 
+ msgctxt "#30036"
+ msgid "Default view for Seasons"
+-msgstr "Vista padrão para Temporadas"
++msgstr "Visualização padrão para Temporadas"
+ 
+ msgctxt "#30037"
+ msgid "Default view for Episodes"
+-msgstr "Vista padrão para Episódios"
++msgstr "Visualização padrão para Episódios"
+ 
+ msgctxt "#30039"
+ msgid "TheMovieDB"
+@@ -153,7 +153,7 @@
+ 
+ msgctxt "#30040"
+ msgid "API key"
+-msgstr "API key"
++msgstr "Chave da API"
+ 
+ msgctxt "#30041"
+ msgid "Stream sorting"
+@@ -165,7 +165,7 @@
+ 
+ msgctxt "#30043"
+ msgid "Sorting mode for TV Shows"
+-msgstr "Ordem das fontes para Seriados"
++msgstr "Ordem das fontes para Séries"
+ 
+ msgctxt "#30044"
+ msgid "By seeders"
+@@ -185,11 +185,11 @@
+ 
+ msgctxt "#30048"
+ msgid "Resolution preference for TV Shows"
+-msgstr "Preferência de resolução para Seriados"
++msgstr "Preferência de resolução para Séries"
+ 
+ msgctxt "#30049"
+ msgid "Percentage of additional seeders required before choosing next resolution"
+-msgstr "Porcentagem adicional de seeds necessários antes de mudar resolução"
++msgstr "Porcentagem de seeds adicionais necessária para escolher a próxima resolução"
+ 
+ msgctxt "#30050"
+ msgid "Disable DHT"
+@@ -197,11 +197,11 @@
+ 
+ msgctxt "#30051"
+ msgid "Share ratio limit, percentage"
+-msgstr "Limite do Ratio (porcentagem)"
++msgstr "Limite da taxa de compartilhamento (porcentagem)"
+ 
+ msgctxt "#30052"
+ msgid "Seed time ratio limit, percentage"
+-msgstr "Tempo limite do Ratio de Semear (porcentagem)"
++msgstr "Limite da proporção de tempo semeando (porcentagem)"
+ 
+ msgctxt "#30053"
+ msgid "Seed time limit, hours"
+@@ -213,7 +213,7 @@
+ 
+ msgctxt "#30055"
+ msgid "Add Specials to library"
+-msgstr "Adicionar Especiais para biblioteca"
++msgstr "Adicionar Especiais à biblioteca"
+ 
+ msgctxt "#30056"
+ msgid "Trakt"
+@@ -225,7 +225,7 @@
+ 
+ msgctxt "#30059"
+ msgid "Library update delay on startup, seconds"
+-msgstr "Atraso da atualização da biblioteca ao inciar (segundos)"
++msgstr "Atraso da atualização da biblioteca ao iniciar (segundos)"
+ 
+ msgctxt "#30060"
+ msgid "Library update frequency, hours"
+@@ -237,7 +237,7 @@
+ 
+ msgctxt "#30064"
+ msgid "Encryption policy"
+-msgstr "Politica de criptografia"
++msgstr "Política de criptografia"
+ 
+ msgctxt "#30065"
+ msgid "Disabled"
+@@ -269,7 +269,7 @@
+ 
+ msgctxt "#30074"
+ msgid "Spoof user agent (highly inadvisable)"
+-msgstr "Imitar outro agente (desaconselhável)"
++msgstr "Falsificar o user agent (altamente desaconselhável)"
+ 
+ msgctxt "#30075"
+ msgid "Default advisable (acceptable)"
+@@ -321,7 +321,7 @@
+ 
+ msgctxt "#30088"
+ msgid "Initial buffering timeout, seconds"
+-msgstr "Limite de tempo para carregamento (segundos)"
++msgstr "Tempo limite do buffer inicial (segundos)"
+ 
+ msgctxt "#30090"
+ msgid "Listen interfaces"
+@@ -341,7 +341,7 @@
+ 
+ msgctxt "#30094"
+ msgid "Disable background progress dialog"
+-msgstr "Desabilitar diálogo de progresso"
++msgstr "Desabilitar o diálogo de progresso em segundo plano"
+ 
+ # Interface
+ msgctxt "#30100"
+@@ -350,7 +350,7 @@
+ 
+ msgctxt "#30102"
+ msgid "This add-on can only be run from within Elementum"
+-msgstr "Este addon só pode ser executado pelo Elementum"
++msgstr "Este complemento só pode ser executado pelo Elementum"
+ 
+ msgctxt "#30103"
+ msgid "Unable to find Elementum binary[CR]Required platform:"
+@@ -418,31 +418,31 @@
+ 
+ msgctxt "#30141"
+ msgid "Please support Elementum development by visiting[CR]https://elementum.surge.sh/donate/ or https://elementumorg.github.io/donate/"
+-msgstr "Por favor apoie o desenvolvimento do Elementum visitando[CR]https://elementum.surge.sh/donate/ or https://elementumorg.github.io/donate/"
++msgstr "Por favor, apoie o desenvolvimento do Elementum visitando[CR]https://elementum.surge.sh/donate/ ou https://elementumorg.github.io/donate/"
+ 
+ msgctxt "#30142"
+ msgid "Default view for menus in Movies"
+-msgstr "Vista padrão para Menu em Filmes"
++msgstr "Visualização padrão dos menus de Filmes"
+ 
+ msgctxt "#30143"
+ msgid "Default view for menus in TV Shows"
+-msgstr "Vista padrão para Menu em Séries"
++msgstr "Visualização padrão dos menus de Séries"
+ 
+ msgctxt "#30144"
+ msgid "Default view for movie genres"
+-msgstr "Vista padrão para genero de Filmes"
++msgstr "Visualização padrão para gêneros de Filmes"
+ 
+ msgctxt "#30145"
+ msgid "Default view for TV show genres"
+-msgstr "Vista padrão para genero de Séries"
++msgstr "Visualização padrão para gêneros de Séries"
+ 
+ msgctxt "#30146"
+ msgid "Keep downloading '%s'?"
+-msgstr "Continuar o download '%s'?"
++msgstr "Continuar baixando '%s'?"
+ 
+ msgctxt "#30147"
+ msgid "Caches are still warming up, give it a minute or two..."
+-msgstr "Cache ainda está sendo preenchido, aguarde uns minutos"
++msgstr "O cache ainda está sendo preenchido, aguarde um ou dois minutos..."
+ 
+ msgctxt "#30148"
+ msgid "Caches warmed up"
+@@ -450,7 +450,7 @@
+ 
+ msgctxt "#30149"
+ msgid "Trakt username not set, check your settings"
+-msgstr "Usuario do Trakt não definido, veja suas configurações"
++msgstr "Usuário do Trakt não definido, verifique suas configurações"
+ 
+ msgctxt "#30199"
+ msgid "No available JSON-RPC connection to Kodi.[CR]Enable both Application control options in Service settings / Control and restart Kodi."
+@@ -595,7 +595,7 @@
+ 
+ msgctxt "#30242"
+ msgid "Check"
+-msgstr "Conferir"
++msgstr "Verificar"
+ 
+ msgctxt "#30243"
+ msgid "Provider failures"
+@@ -611,15 +611,15 @@
+ 
+ msgctxt "#30247"
+ msgid "Most Played"
+-msgstr "Mais Tocados"
++msgstr "Mais Reproduzidos"
+ 
+ msgctxt "#30248"
+ msgid "Most Watched"
+-msgstr "Mais Vistos"
++msgstr "Mais Assistidos"
+ 
+ msgctxt "#30249"
+ msgid "Most Collected"
+-msgstr "Mais Coletados"
++msgstr "Mais Colecionados"
+ 
+ msgctxt "#30250"
+ msgid "Most Anticipated"
+@@ -643,7 +643,7 @@
+ 
+ msgctxt "#30255"
+ msgid "Add to watchlist"
+-msgstr "Adicionar para Minha Lista"
++msgstr "Adicionar à Minha Lista"
+ 
+ msgctxt "#30256"
+ msgid "Remove from watchlist"
+@@ -651,7 +651,7 @@
+ 
+ msgctxt "#30257"
+ msgid "My Collection"
+-msgstr "Coleção"
++msgstr "Minha Coleção"
+ 
+ msgctxt "#30258"
+ msgid "Add to collection"
+@@ -667,11 +667,11 @@
+ 
+ msgctxt "#30263"
+ msgid "My Lists"
+-msgstr "Listas"
++msgstr "Minhas Listas"
+ 
+ msgctxt "#30268"
+ msgid "Toggle watched"
+-msgstr "Alternar marcador de Visto"
++msgstr "Alternar marcação de assistido"
+ 
+ msgctxt "#30269"
+ msgid "Delete downloaded files '%s'?"
+@@ -683,11 +683,11 @@
+ 
+ msgctxt "#30272"
+ msgid "Installation successful, enjoy Elementum [COLOR FFFF6B00]Burst[/COLOR]!"
+-msgstr "Instalação bem sucedida, aproveite o Elementum [COLOR FFFF6B00]Burst[/COLOR]!"
++msgstr "Instalação bem-sucedida, aproveite o Elementum [COLOR FFFF6B00]Burst[/COLOR]!"
+ 
+ msgctxt "#30273"
+ msgid "Shoot... It looks like we couldn't install [COLOR FFFF6B00]Burst[/COLOR] automatically, head over to the Elementum Repository, then under the Program add-ons section to install it."
+-msgstr "Parece que não foi possível instalar [COLOR FFFF6B00]Burst[/COLOR] automaticamente, vá ao Repositório do Elementum, e depois na seção Add-ons de programas para instalá-lo."
++msgstr "Poxa... Parece que não foi possível instalar o [COLOR FFFF6B00]Burst[/COLOR] automaticamente. Acesse o Repositório do Elementum e, na seção Complementos de programas, instale-o."
+ 
+ msgctxt "#30274"
+ msgid "Enable all"
+@@ -767,11 +767,11 @@
+ 
+ msgctxt "#30295"
+ msgid "My Shows"
+-msgstr "Meus Shows"
++msgstr "Minhas Séries"
+ 
+ msgctxt "#30296"
+ msgid "My New Shows"
+-msgstr "Meus Novos Shows"
++msgstr "Minhas Novas Séries"
+ 
+ msgctxt "#30297"
+ msgid "My Premieres"
+@@ -779,11 +779,11 @@
+ 
+ msgctxt "#30298"
+ msgid "All Shows"
+-msgstr "Todos os Shows"
++msgstr "Todas as Séries"
+ 
+ msgctxt "#30299"
+ msgid "All New Shows"
+-msgstr "Todos os Novos Shows"
++msgstr "Todas as Novas Séries"
+ 
+ msgctxt "#30300"
+ msgid "All Premieres"
+@@ -791,15 +791,15 @@
+ 
+ msgctxt "#30301"
+ msgid "Move finished downloads to separate folders"
+-msgstr "Mover arquivos baixados para uma nova pasta"
++msgstr "Mover downloads concluídos para pastas separadas"
+ 
+ msgctxt "#30302"
+ msgid "Files will only be moved after seeding is finished (see[CR]- BitTorrent settings), and will wait if currently playing"
+-msgstr "Arquivos serão movidos quando a reprodução e tempo de semear terminarem"
++msgstr "Os arquivos só serão movidos após o término da semeadura (veja[CR]- Configurações do BitTorrent), aguardando caso estejam em reprodução"
+ 
+ msgctxt "#30303"
+ msgid "RAR archive detected. Download will need to be completed before playback can start and will require around twice the amount of space, continue?"
+-msgstr "Arquivo RAR detectado. O download terá de ser concluído antes que a reprodução possa começar e exigirá cerca do dobro do espaço. Continuar?"
++msgstr "Arquivo RAR detectado. O download precisará ser concluído antes que a reprodução possa começar e exigirá cerca do dobro do espaço. Continuar?"
+ 
+ msgctxt "#30304"
+ msgid "Error creating output pipe for 'unrar' command"
+@@ -811,7 +811,7 @@
+ 
+ msgctxt "#30306"
+ msgid "Error waiting for 'unrar' command"
+-msgstr "Erro ao aguardar pelo comando 'unrar'"
++msgstr "Erro ao aguardar o comando 'unrar'"
+ 
+ msgctxt "#30307"
+ msgid "Error reading from destination folder"
+@@ -827,11 +827,11 @@
+ 
+ msgctxt "#30310"
+ msgid "Ask to delete"
+-msgstr "Perguntar antes de eliminar"
++msgstr "Perguntar antes de excluir"
+ 
+ msgctxt "#30311"
+ msgid "Delete"
+-msgstr "Eliminar"
++msgstr "Excluir"
+ 
+ msgctxt "#30312"
+ msgid "Keep files for not finished video"
+@@ -839,11 +839,11 @@
+ 
+ msgctxt "#30313"
+ msgid "Keep files for watched/downloaded video"
+-msgstr "Manter os arquivos de vídeos vistos/baixados"
++msgstr "Manter os arquivos de vídeos assistidos/baixados"
+ 
+ msgctxt "#30314"
+ msgid "Settings were not initialized.[CR]Save addon settings, then restart Kodi."
+-msgstr "As configurações não foram inicializadas.[CR]Salve as configurações do add-on e reinicie o Kodi."
++msgstr "As configurações não foram inicializadas.[CR]Salve as configurações do complemento e reinicie o Kodi."
+ 
+ msgctxt "#30315"
+ msgid "Download storage type"
+@@ -859,7 +859,7 @@
+ 
+ msgctxt "#30318"
+ msgid "Memory size to use for each torrent, Mb"
+-msgstr "Memória a usar para cada torrent, MB"
++msgstr "Memória usada por cada torrent, MB"
+ 
+ msgctxt "#30319"
+ msgid "Continue"
+@@ -879,7 +879,7 @@
+ 
+ msgctxt "#30324"
+ msgid "Force stream auto-selection from settings"
+-msgstr "Forçar a seleção automática de streams a partir das configurações"
++msgstr "Forçar a seleção automática de fontes definida nas configurações"
+ 
+ msgctxt "#30325"
+ msgid "Download"
+@@ -915,7 +915,7 @@
+ 
+ msgctxt "#30347"
+ msgid "Could not find binary for architecture '%s'![CR]Try to uninstall this addon, re-download and re-install it from the biggest zip."
+-msgstr "Não foi possível encontrar o binário para a arquitetura '%s'![CR]Tente desinstalar este add-on, baixá-lo novamente e reinstalá-lo a partir do zip maior."
++msgstr "Não foi possível encontrar o binário para a arquitetura '%s'![CR]Tente desinstalar este complemento, baixá-lo novamente e reinstalá-lo a partir do zip maior."
+ 
+ msgctxt "#30348"
+ msgid "Create usual files on the file system and write to them.[CR]Needs selected file's full size to be available on the disk!"
+@@ -923,7 +923,7 @@
+ 
+ msgctxt "#30349"
+ msgid "Using device's memory to download parts of the torrent.[CR]Disk is used only to download and save .torrent file,"
+-msgstr "Usa a memória do dispositivo para baixar partes do torrent.[CR]O disco é usado apenas para baixar e guardar o arquivo .torrent,"
++msgstr "Usa a memória do dispositivo para baixar partes do torrent.[CR]O disco é usado apenas para baixar e salvar o arquivo .torrent,"
+ 
+ msgctxt "#30350"
+ msgid "so can be any storage. For 1gb memory devices[CR]100mb is enough for memory storage, 200-250mb for bigger devices."
+@@ -939,7 +939,7 @@
+ 
+ msgctxt "#30355"
+ msgid "Changelog"
+-msgstr "Registo de alterações"
++msgstr "Registro de alterações"
+ 
+ msgctxt "#30357"
+ msgid "Use Trakt information in Trakt lists"
+@@ -955,11 +955,11 @@
+ 
+ msgctxt "#30360"
+ msgid "My Progress"
+-msgstr "O meu progresso"
++msgstr "Meu progresso"
+ 
+ msgctxt "#30361"
+ msgid "My History"
+-msgstr "O meu histórico"
++msgstr "Meu histórico"
+ 
+ msgctxt "#30362"
+ msgid "Synchronization"
+@@ -971,7 +971,7 @@
+ 
+ msgctxt "#30364"
+ msgid "Sync items from watchlist into Kodi library"
+-msgstr "Sincronizar os itens da lista de interesses para a biblioteca do Kodi"
++msgstr "Sincronizar os itens da Minha Lista para a biblioteca do Kodi"
+ 
+ msgctxt "#30365"
+ msgid "Sync items from user lists into Kodi library"
+@@ -979,11 +979,11 @@
+ 
+ msgctxt "#30366"
+ msgid "Sync watched states from tracking service into Kodi library"
+-msgstr "Sincronizar o estado de visto do serviço de acompanhamento para a biblioteca do Kodi"
++msgstr "Sincronizar o status de assistido do serviço de acompanhamento para a biblioteca do Kodi"
+ 
+ msgctxt "#30367"
+ msgid "Sync back Kodi watched states into tracking service"
+-msgstr "Sincronizar o estado de visto do Kodi de volta para o serviço de acompanhamento"
++msgstr "Sincronizar o status de assistido do Kodi de volta para o serviço de acompanhamento"
+ 
+ msgctxt "#30369"
+ msgid "Disable Upload"
+@@ -1063,11 +1063,11 @@
+ 
+ msgctxt "#30390"
+ msgid "Cache search results duration, seconds"
+-msgstr "Duração da cache dos resultados de pesquisa, segundos"
++msgstr "Duração do cache dos resultados de pesquisa, segundos"
+ 
+ msgctxt "#30393"
+ msgid "Status"
+-msgstr "Estado"
++msgstr "Status"
+ 
+ msgctxt "#30394"
+ msgid "Version"
+@@ -1099,7 +1099,7 @@
+ 
+ msgctxt "#30401"
+ msgid "Torrent library status"
+-msgstr "Estado da biblioteca de torrents"
++msgstr "Status da biblioteca de torrents"
+ 
+ msgctxt "#30402"
+ msgid "Size of cache.db"
+@@ -1115,7 +1115,7 @@
+ 
+ msgctxt "#30405"
+ msgid "Search queries"
+-msgstr "Pesquisas efetuadas"
++msgstr "Consultas de pesquisa"
+ 
+ msgctxt "#30406"
+ msgid "Remove from history"
+@@ -1123,7 +1123,7 @@
+ 
+ msgctxt "#30408"
+ msgid "Addon Connectivity"
+-msgstr "Conexão do add-on"
++msgstr "Conectividade do complemento"
+ 
+ msgctxt "#30409"
+ msgid "Local port"
+@@ -1151,11 +1151,11 @@
+ 
+ msgctxt "#30415"
+ msgid "Next page (%s)"
+-msgstr "Página seguinte (%s)"
++msgstr "Próxima página (%s)"
+ 
+ msgctxt "#30416"
+ msgid "Percents of playback to mark as watched"
+-msgstr "Porcentagem de reprodução para marcar como visto"
++msgstr "Porcentagem de reprodução para marcar como assistido"
+ 
+ msgctxt "#30417"
+ msgid "Use name of production company as Studio for shows"
+@@ -1163,11 +1163,11 @@
+ 
+ msgctxt "#30418"
+ msgid "Calculate number of unwatched episodes in Shows/Seasons"
+-msgstr "Calcular o número de episódios não vistos em Séries/Temporadas"
++msgstr "Calcular o número de episódios não assistidos em Séries/Temporadas"
+ 
+ msgctxt "#30421"
+ msgid "Load torrents from torrents folder on startup"
+-msgstr "Carregar os torrents da pasta de torrents no arranque"
++msgstr "Carregar os torrents da pasta de torrents na inicialização"
+ 
+ msgctxt "#30422"
+ msgid "Popular lists"
+@@ -1195,7 +1195,7 @@
+ 
+ msgctxt "#30428"
+ msgid "Hide unaired episodes"
+-msgstr "Ocultar episódios por estrear"
++msgstr "Ocultar episódios ainda não exibidos"
+ 
+ msgctxt "#30429"
+ msgid "Sort shows in the list"
+@@ -1203,7 +1203,7 @@
+ 
+ msgctxt "#30430"
+ msgid "By latest watched"
+-msgstr "Por visualização mais recente"
++msgstr "Por último assistido"
+ 
+ msgctxt "#30431"
+ msgid "By show name"
+@@ -1235,7 +1235,7 @@
+ 
+ msgctxt "#30440"
+ msgid "Color of an unaired episode name"
+-msgstr "Cor do nome de um episódio por estrear"
++msgstr "Cor do nome de um episódio ainda não exibido"
+ 
+ msgctxt "#30441"
+ msgid "Select userlist for movies"
+@@ -1271,11 +1271,11 @@
+ 
+ msgctxt "#30449"
+ msgid "Remove from tracking service, when movie is deleted from Kodi library"
+-msgstr "Remover do serviço de acompanhamento quando um filme é eliminado da biblioteca do Kodi"
++msgstr "Remover do serviço de acompanhamento quando um filme é excluído da biblioteca do Kodi"
+ 
+ msgctxt "#30450"
+ msgid "Remove from tracking service, when show is deleted from Kodi library"
+-msgstr "Remover do serviço de acompanhamento quando uma série é eliminada da biblioteca do Kodi"
++msgstr "Remover do serviço de acompanhamento quando uma série é excluída da biblioteca do Kodi"
+ 
+ msgctxt "#30451"
+ msgid "Torrent files path"
+@@ -1295,7 +1295,7 @@
+ 
+ msgctxt "#30455"
+ msgid "Logging"
+-msgstr "Registo"
++msgstr "Registro de logs"
+ 
+ msgctxt "#30456"
+ msgid "Upload /debug/all (no kodi.log) to pastebin"
+@@ -1307,11 +1307,11 @@
+ 
+ msgctxt "#30458"
+ msgid "Deleted movies"
+-msgstr "Filmes eliminados"
++msgstr "Filmes excluídos"
+ 
+ msgctxt "#30459"
+ msgid "Deleted shows"
+-msgstr "Séries eliminadas"
++msgstr "Séries excluídas"
+ 
+ msgctxt "#30460"
+ msgid "Database"
+@@ -1319,15 +1319,15 @@
+ 
+ msgctxt "#30461"
+ msgid "Show information"
+-msgstr "Mostrar informação"
++msgstr "Mostrar informações"
+ 
+ msgctxt "#30462"
+ msgid "Clear deleted movies"
+-msgstr "Limpar os filmes eliminados"
++msgstr "Limpar os filmes excluídos"
+ 
+ msgctxt "#30463"
+ msgid "Clear deleted shows"
+-msgstr "Limpar as séries eliminadas"
++msgstr "Limpar as séries excluídas"
+ 
+ msgctxt "#30464"
+ msgid "Clear torrents history"
+@@ -1347,15 +1347,15 @@
+ 
+ msgctxt "#30468"
+ msgid "Clear TMDB cache"
+-msgstr "Limpar a cache do TMDB"
++msgstr "Limpar o cache do TMDB"
+ 
+ msgctxt "#30469"
+ msgid "Clear Trakt cache"
+-msgstr "Limpar a cache do Trakt"
++msgstr "Limpar o cache do Trakt"
+ 
+ msgctxt "#30470"
+ msgid "Clear the cache"
+-msgstr "Limpar a cache"
++msgstr "Limpar o cache"
+ 
+ msgctxt "#30471"
+ msgid "Are you sure you want to do it?"
+@@ -1391,7 +1391,7 @@
+ 
+ msgctxt "#30480"
+ msgid "Run Kodi library update after add/delete"
+-msgstr "Executar a atualização da biblioteca do Kodi após adicionar/eliminar"
++msgstr "Executar a atualização da biblioteca do Kodi após adicionar/excluir"
+ 
+ msgctxt "#30481"
+ msgid "Automatically"
+@@ -1427,7 +1427,7 @@
+ 
+ msgctxt "#30489"
+ msgid "Log Internal proxy requests"
+-msgstr "Registar os pedidos do proxy interno"
++msgstr "Registrar no log as requisições do proxy interno"
+ 
+ msgctxt "#30490"
+ msgid "Internal HTTP proxy"
+@@ -1471,11 +1471,11 @@
+ 
+ msgctxt "#30500"
+ msgid "Automatically adjust buffer size[CR]for heavy torrents"
+-msgstr "Ajustar automaticamente o tamanho da buffer[CR]para torrents pesados"
++msgstr "Ajustar automaticamente o tamanho do buffer[CR]para torrents pesados"
+ 
+ msgctxt "#30502"
+ msgid "Adjust buffer according to Kodi advancedsettings.xml, if set"
+-msgstr "Ajustar a buffer de acordo com o advancedsettings.xml do Kodi, se definido"
++msgstr "Ajustar o buffer de acordo com o advancedsettings.xml do Kodi, se definido"
+ 
+ msgctxt "#30503"
+ msgid "Use libtorrent.config to override torrent engine settings"
+@@ -1491,7 +1491,7 @@
+ 
+ msgctxt "#30506"
+ msgid "Enable libtorrent logging"
+-msgstr "Ativar o registo do libtorrent"
++msgstr "Ativar o log do libtorrent"
+ 
+ msgctxt "#30511"
+ msgid "Libtorrent settings profile"
+@@ -1523,11 +1523,11 @@
+ 
+ msgctxt "#30518"
+ msgid "Use libtorrent deadlines"
+-msgstr "Usar os prazos do libtorrent"
++msgstr "Usar os deadlines do libtorrent"
+ 
+ msgctxt "#30519"
+ msgid "Use libtorrent pause/resume trick for added torrents"
+-msgstr "Usar o truque de pausa/retoma do libtorrent para os torrents adicionados"
++msgstr "Usar o truque de pausar/retomar do libtorrent para os torrents adicionados"
+ 
+ msgctxt "#30520"
+ msgid "Add item to start menu"
+@@ -1551,7 +1551,7 @@
+ 
+ msgctxt "#30525"
+ msgid "Automatically start downloading next episode"
+-msgstr "Começar automaticamente a baixar o episódio seguinte"
++msgstr "Começar automaticamente a baixar o próximo episódio"
+ 
+ msgctxt "#30527"
+ msgid "Donate"
+@@ -1563,11 +1563,11 @@
+ 
+ msgctxt "#30529"
+ msgid "Number of subtitles to load automatically"
+-msgstr "Número de legendas a carregar automaticamente"
++msgstr "Número de legendas para carregar automaticamente"
+ 
+ msgctxt "#30530"
+ msgid "Delete autoloaded subtitles on player stop"
+-msgstr "Eliminar as legendas carregadas automaticamente ao parar o reprodutor"
++msgstr "Excluir as legendas carregadas automaticamente ao parar o reprodutor"
+ 
+ msgctxt "#30531"
+ msgid "Download all files from torrent"
+@@ -1615,7 +1615,7 @@
+ 
+ msgctxt "#30544"
+ msgid "Automatic Scrape"
+-msgstr "Recolha automática"
++msgstr "Coleta automática"
+ 
+ msgctxt "#30545"
+ msgid "Automatic scraping allows to scrape connected providers[CR]to find new movies, if there are results,"
+@@ -1667,7 +1667,7 @@
+ 
+ msgctxt "#30557"
+ msgid "Number of popular movies to search"
+-msgstr "Número de filmes populares a pesquisar"
++msgstr "Número de filmes populares para pesquisar"
+ 
+ msgctxt "#30558"
+ msgid "Latest available movies"
+@@ -1683,7 +1683,7 @@
+ 
+ msgctxt "#30561"
+ msgid "Interval between requests, seconds"
+-msgstr "Intervalo entre pedidos, segundos"
++msgstr "Intervalo entre requisições, segundos"
+ 
+ msgctxt "#30562"
+ msgid "Open directory with Kodi file browser"
+@@ -1715,11 +1715,11 @@
+ 
+ msgctxt "#30569"
+ msgid "Ascending"
+-msgstr "Ascendente"
++msgstr "Crescente"
+ 
+ msgctxt "#30570"
+ msgid "Descending"
+-msgstr "Descendente"
++msgstr "Decrescente"
+ 
+ msgctxt "#30571"
+ msgid "* All seasons"
+@@ -1727,11 +1727,11 @@
+ 
+ msgctxt "#30572"
+ msgid "Log server's response body"
+-msgstr "Registar o corpo da resposta do servidor"
++msgstr "Registrar no log o corpo da resposta do servidor"
+ 
+ msgctxt "#30573"
+ msgid "Select file to play"
+-msgstr "Selecionar o arquivo a reproduzir"
++msgstr "Selecionar o arquivo para reproduzir"
+ 
+ msgctxt "#30574"
+ msgid "Automatically answer Yes after timeout"
+@@ -1747,11 +1747,11 @@
+ 
+ msgctxt "#30577"
+ msgid "End of file Buffer size, MB"
+-msgstr "Tamanho da buffer no fim do arquivo, MB"
++msgstr "Tamanho do buffer no fim do arquivo, MB"
+ 
+ msgctxt "#30578"
+ msgid "Beginning of file Buffer size, MB"
+-msgstr "Tamanho da buffer no início do arquivo, MB"
++msgstr "Tamanho do buffer no início do arquivo, MB"
+ 
+ msgctxt "#30579"
+ msgid "Settings"
+@@ -1779,11 +1779,11 @@
+ 
+ msgctxt "#30586"
+ msgid "If disabled - Elementum will not get/insert items to Kodi library [CR]and skip watched management with Kodi."
+-msgstr "Se estiver desativado, o Elementum não obtém nem insere itens na biblioteca do Kodi [CR]e ignora a gestão do estado de visto com o Kodi."
++msgstr "Se estiver desativado, o Elementum não obtém nem insere itens na biblioteca do Kodi [CR]e ignora o gerenciamento do status de assistido com o Kodi."
+ 
+ msgctxt "#30587"
+ msgid "Show welcome message on start"
+-msgstr "Mostrar a mensagem de boas-vindas no arranque"
++msgstr "Mostrar a mensagem de boas-vindas ao iniciar"
+ 
+ msgctxt "#30588"
+ msgid "Pre-Play Buffering"
+@@ -1795,7 +1795,7 @@
+ 
+ msgctxt "#30590"
+ msgid "Torrents autoload on addon startup"
+-msgstr "Carregamento automático de torrents no arranque do add-on"
++msgstr "Carregamento automático de torrents na inicialização do complemento"
+ 
+ msgctxt "#30591"
+ msgid "Limits for connections"
+@@ -1819,7 +1819,7 @@
+ 
+ msgctxt "#30597"
+ msgid "Cache size, MB"
+-msgstr "Tamanho da cache, MB"
++msgstr "Tamanho do cache, MB"
+ 
+ msgctxt "#30598"
+ msgid "Enable caching if using File storage and have speed problems.[CR]Will use more memory, but can improve the speed."
+@@ -1839,11 +1839,11 @@
+ 
+ msgctxt "#30602"
+ msgid "Retry requests to addon after timeout, seconds"
+-msgstr "Repetir os pedidos ao add-on após o tempo limite, segundos"
++msgstr "Repetir as requisições ao complemento após o tempo limite, segundos"
+ 
+ msgctxt "#30603"
+ msgid "Addon Startup"
+-msgstr "Arranque do add-on"
++msgstr "Inicialização do complemento"
+ 
+ msgctxt "#30604"
+ msgid "Clean all history"
+@@ -1855,7 +1855,7 @@
+ 
+ msgctxt "#30606"
+ msgid "Show watched state for torrent's files"
+-msgstr "Mostrar o estado de visto dos arquivos do torrent"
++msgstr "Mostrar o status de assistido dos arquivos do torrent"
+ 
+ msgctxt "#30607"
+ msgid "Use earliest release date as basic for searching"
+@@ -1863,11 +1863,11 @@
+ 
+ msgctxt "#30608"
+ msgid "Match found in your active torrents, play it?[CR]%s"
+-msgstr "Foi encontrada uma correspondência nos seus torrents ativos, reproduzir?[CR]%s"
++msgstr "Foi encontrada uma correspondência nos seus torrents ativos, deseja reproduzi-la?[CR]%s"
+ 
+ msgctxt "#30609"
+ msgid "Automatically start next episode if available"
+-msgstr "Iniciar automaticamente o episódio seguinte, se disponível"
++msgstr "Iniciar automaticamente o próximo episódio, se disponível"
+ 
+ msgctxt "#30610"
+ msgid "Magnet resolve timeout, seconds"
+@@ -1875,11 +1875,11 @@
+ 
+ msgctxt "#30611"
+ msgid "Application platform type"
+-msgstr "Tipo de plataforma da aplicação"
++msgstr "Tipo de plataforma do aplicativo"
+ 
+ msgctxt "#30612"
+ msgid "Select file to download"
+-msgstr "Selecionar o arquivo a baixar"
++msgstr "Selecionar o arquivo para baixar"
+ 
+ msgctxt "#30613"
+ msgid "... for movie"
+@@ -1907,15 +1907,15 @@
+ 
+ msgctxt "#30619"
+ msgid "Return to [B]%s[/B]"
+-msgstr "Voltar a [B]%s[/B]"
++msgstr "Voltar para [B]%s[/B]"
+ 
+ msgctxt "#30620"
+ msgid "Restart Elementum addon"
+-msgstr "Reiniciar o add-on Elementum"
++msgstr "Reiniciar o complemento Elementum"
+ 
+ msgctxt "#30621"
+ msgid "Queued"
+-msgstr "Em fila"
++msgstr "Na fila"
+ 
+ msgctxt "#30622"
+ msgid "Checking"
+@@ -1967,7 +1967,7 @@
+ 
+ msgctxt "#30634"
+ msgid "Log level"
+-msgstr "Nível de registo"
++msgstr "Nível de log"
+ 
+ msgctxt "#30635"
+ msgid "None"
+@@ -1999,7 +1999,7 @@
+ 
+ msgctxt "#30642"
+ msgid "Force Resume options"
+-msgstr "Forçar as opções de retoma"
++msgstr "Opções para forçar a retomada"
+ 
+ msgctxt "#30643"
+ msgid "by Kodi"
+@@ -2027,7 +2027,7 @@
+ 
+ msgctxt "#30649"
+ msgid "To authorize addon for Trakt.tv you need to:[CR]1. Open [B]%s[/B][CR]2. Enter code: [B]%s[/B][CR]3. Wait for notification from Elementum."
+-msgstr "Para autorizar o add-on no Trakt.tv você precisa:[CR]1. Abrir [B]%s[/B][CR]2. Inserir o código: [B]%s[/B][CR]3. Aguardar a notificação do Elementum."
++msgstr "Para autorizar o complemento no Trakt.tv você precisa:[CR]1. Abrir [B]%s[/B][CR]2. Inserir o código: [B]%s[/B][CR]3. Aguardar a notificação do Elementum."
+ 
+ msgctxt "#30650"
+ msgid "Successfully authorized for Trakt.tv"
+@@ -2043,11 +2043,11 @@
+ 
+ msgctxt "#30653"
+ msgid "Which files to download"
+-msgstr "Que arquivos baixar"
++msgstr "Quais arquivos baixar"
+ 
+ msgctxt "#30654"
+ msgid "Only playback file"
+-msgstr "Apenas o arquivo a reproduzir"
++msgstr "Apenas o arquivo em reprodução"
+ 
+ msgctxt "#30655"
+ msgid "Season files"
+@@ -2063,7 +2063,7 @@
+ 
+ msgctxt "#30658"
+ msgid "Add extra trackers"
+-msgstr "Adicionar trackers extra"
++msgstr "Adicionar trackers extras"
+ 
+ msgctxt "#30659"
+ msgid "All known trackers"
+@@ -2099,15 +2099,15 @@
+ 
+ msgctxt "#30667"
+ msgid "Mark as watched"
+-msgstr "Marcar como visto"
++msgstr "Marcar como assistido"
+ 
+ msgctxt "#30668"
+ msgid "Mark as unwatched"
+-msgstr "Marcar como não visto"
++msgstr "Marcar como não assistido"
+ 
+ msgctxt "#30669"
+ msgid "Delay addon startup, seconds"
+-msgstr "Atrasar o arranque do add-on, segundos"
++msgstr "Atraso na inicialização do complemento, em segundos"
+ 
+ msgctxt "#30670"
+ msgid "Downloading required binary file for '%s'"
+@@ -2139,15 +2139,15 @@
+ 
+ msgctxt "#30677"
+ msgid "Force start as a library"
+-msgstr "Forçar o arranque como biblioteca"
++msgstr "Forçar a inicialização como biblioteca"
+ 
+ msgctxt "#30678"
+ msgid "Remove from Kodi library, when movie is deleted from tracking service"
+-msgstr "Remover da biblioteca do Kodi quando o filme é eliminado do serviço de acompanhamento"
++msgstr "Remover da biblioteca do Kodi quando o filme for excluído do serviço de acompanhamento"
+ 
+ msgctxt "#30679"
+ msgid "Remove from Kodi library, when show is deleted from tracking service"
+-msgstr "Remover da biblioteca do Kodi quando a série é eliminada do serviço de acompanhamento"
++msgstr "Remover da biblioteca do Kodi quando a série for excluída do serviço de acompanhamento"
+ 
+ msgctxt "#30680"
+ msgid "Remove Elementum duplicates from library"
+@@ -2183,7 +2183,7 @@
+ 
+ msgctxt "#30688"
+ msgid "Skip searching for installed Elementum repository"
+-msgstr "Ignorar a procura do repositório Elementum instalado"
++msgstr "Ignorar a busca pelo repositório Elementum instalado"
+ 
+ msgctxt "#30689"
+ msgid "Internal DNS client"
+@@ -2191,7 +2191,7 @@
+ 
+ msgctxt "#30691"
+ msgid "Hide watched"
+-msgstr "Ocultar os vistos"
++msgstr "Ocultar assistidos"
+ 
+ msgctxt "#30692"
+ msgid "TMDB images quality (affects Kodi performance)"
+@@ -2271,7 +2271,7 @@
+ 
+ msgctxt "#30711"
+ msgid "Delete torrent '%s'?"
+-msgstr "Eliminar o torrent '%s'?"
++msgstr "Excluir o torrent '%s'?"
+ 
+ msgctxt "#30712"
+ msgid "Force to always use proxy, can break download in some cases"
+@@ -2476,11 +2476,11 @@
+ 
+ msgctxt "#30762"
+ msgid "Use the same view for all lists"
+-msgstr "Usar a mesma vista para todas as listas"
++msgstr "Usar a mesma visualização para todas as listas"
+ 
+ msgctxt "#30763"
+ msgid "Default view for all lists"
+-msgstr "Vista padrão para todas as listas"
++msgstr "Visualização padrão para todas as listas"
+ 
+ msgctxt "#30764"
+ msgid "Local host (empty - automatic)"
+@@ -2528,7 +2528,7 @@
+ 
+ msgctxt "#30776"
+ msgid "Use built-in proxy for Elementum requests"
+-msgstr "Usar o proxy integrado para os pedidos do Elementum"
++msgstr "Usar o proxy integrado para as requisições do Elementum"
+ 
+ msgctxt "#30777"
+ msgid "Use OpenNIC DNS Servers for regular domains"
+@@ -2760,7 +2760,7 @@
+ 
+ msgctxt "#30835"
+ msgid "Provider add-ons"
+-msgstr "Add-ons de provedores"
++msgstr "Complementos de provedores"
+ 
+ msgctxt "#30836"
+ msgid "Both"
+@@ -2816,7 +2816,7 @@
+ 
+ msgctxt "#30849"
+ msgid "Maximum results per provider"
+-msgstr "Máximo de resultados por fornecedor"
++msgstr "Máximo de resultados por provedor"
+ 
+ msgctxt "#30850"
+ msgid "Sort returned results by"
+@@ -2824,11 +2824,11 @@
+ 
+ msgctxt "#30851"
+ msgid "Minimum size (GB)"
+-msgstr "Tamanho mínimo"
++msgstr "Tamanho mínimo (GB)"
+ 
+ msgctxt "#30852"
+ msgid "Maximum size (GB)"
+-msgstr "Tamanho máximo"
++msgstr "Tamanho máximo (GB)"
+ 
+ msgctxt "#30853"
+ msgid "Use separate size range for movies, seasons and episodes"
+@@ -2900,7 +2900,7 @@
+ 
+ msgctxt "#30870"
+ msgid "Encryption password (optional)"
+-msgstr "Palavra-passe de encriptação (opcional)"
++msgstr "Senha de criptografia (opcional)"
+ 
+ msgctxt "#30871"
+ msgid "Active Gist"
+@@ -2908,7 +2908,7 @@
+ 
+ msgctxt "#30872"
+ msgid "File name (optional)"
+-msgstr "Nome do ficheiro (opcional)"
++msgstr "Nome do arquivo (opcional)"
+ 
+ msgctxt "#30873"
+ msgid "Seeds"
+@@ -2932,27 +2932,27 @@
+ 
+ msgctxt "#30878"
+ msgid "Built-in search"
+-msgstr "Pesquisa integrada"
++msgstr "Busca integrada"
+ 
+ msgctxt "#30879"
+ msgid "Built-in search settings"
+-msgstr "Definições da pesquisa integrada"
++msgstr "Configurações da busca integrada"
+ 
+ msgctxt "#30880"
+ msgid "Public providers"
+-msgstr "Fornecedores públicos"
++msgstr "Provedores públicos"
+ 
+ msgctxt "#30881"
+ msgid "Private providers (need an account)"
+-msgstr "Fornecedores privados (requerem conta)"
++msgstr "Provedores privados (exigem conta)"
+ 
+ msgctxt "#30882"
+ msgid "Logins, mirrors and cookies"
+-msgstr "Inícios de sessão, espelhos e cookies"
++msgstr "Logins, espelhos e cookies"
+ 
+ msgctxt "#30883"
+ msgid "no login yet"
+-msgstr "sem início de sessão"
++msgstr "ainda sem login"
+ 
+ msgctxt "#30884"
+ msgid "Username"
+@@ -3000,27 +3000,27 @@
+ 
+ msgctxt "#30895"
+ msgid "Import settings of the Burst add-on into the built-in search?"
+-msgstr "Importar as definições do add-on Burst para a pesquisa integrada?"
++msgstr "Importar as configurações do complemento Burst para a busca integrada?"
+ 
+ msgctxt "#30896"
+ msgid "Burst settings imported, %d providers enabled"
+-msgstr "Definições do Burst importadas, %d fornecedores ativados"
++msgstr "Configurações do Burst importadas, %d provedores ativados"
+ 
+ msgctxt "#30897"
+ msgid "Searching: %s"
+-msgstr "A pesquisar: %s"
++msgstr "Buscando: %s"
+ 
+ msgctxt "#30898"
+ msgid "%d providers left"
+-msgstr "%d Provedores Restantes"
++msgstr "%d provedores restantes"
+ 
+ msgctxt "#30899"
+ msgid "GitHub is connected"
+-msgstr "O GitHub está ligado"
++msgstr "O GitHub está conectado"
+ 
+ msgctxt "#30900"
+ msgid "Import settings from the Burst add-on"
+-msgstr "Importar configurações do add-on Burst"
++msgstr "Importar configurações do complemento Burst"
+ 
+ msgctxt "#30901"
+ msgid "Select Gist with cookies"
+@@ -3052,11 +3052,11 @@
+ 
+ msgctxt "#30908"
+ msgid "Keep an extra buffer for already played video, % of memory size"
+-msgstr ""
++msgstr "Manter um buffer extra para o vídeo já reproduzido, % do tamanho da memória"
+ 
+ msgctxt "#30909"
+ msgid "Jellyfin"
+-msgstr ""
++msgstr "Jellyfin"
+ 
+ msgctxt "#30910"
+ msgid "Jellyfin library folder (mirror of the library with HTTP links, empty: off)"
+--- /dev/null
++++ b/resources/site-packages/elementum/countries_ptbr.py
+@@ -0,0 +1,3 @@
++# -*- coding: utf-8 -*-
++# Country names in Brazilian Portuguese (local customization)
++NAMES = {'Aruba': 'Aruba', 'Afghanistan': 'Afeganistão', 'Islamic Republic of Afghanistan': 'Afeganistão', 'Angola': 'Angola', 'Republic of Angola': 'Angola', 'Anguilla': 'Anguila', 'Åland Islands': 'Ilhas Åland', 'Albania': 'Albânia', 'Republic of Albania': 'Albânia', 'Andorra': 'Andorra', 'Principality of Andorra': 'Andorra', 'United Arab Emirates': 'Emirados Árabes Unidos', 'Argentina': 'Argentina', 'Argentine Republic': 'Argentina', 'Armenia': 'Armênia', 'Republic of Armenia': 'Armênia', 'American Samoa': 'Samoa Americana', 'Antarctica': 'Antártida', 'French Southern Territories': 'Territórios Franceses do Sul', 'Antigua and Barbuda': 'Antígua e Barbuda', 'Australia': 'Austrália', 'Austria': 'Áustria', 'Republic of Austria': 'Áustria', 'Azerbaijan': 'Azerbaidjão', 'Republic of Azerbaijan': 'Azerbaidjão', 'Burundi': 'Burundi', 'Republic of Burundi': 'Burundi', 'Belgium': 'Bélgica', 'Kingdom of Belgium': 'Bélgica', 'Benin': 'Benin', 'Republic of Benin': 'Benin', 'Bonaire, Sint Eustatius and Saba': 'Bonaire, Saba e Santo Eustáquio', 'Burkina Faso': 'Burquina', 'Bangladesh': 'Bangladesh', "People's Republic of Bangladesh": 'Bangladesh', 'Bulgaria': 'Bulgária', 'Republic of Bulgaria': 'Bulgária', 'Bahrain': 'Barein', 'Kingdom of Bahrain': 'Barein', 'Bahamas': 'Bahamas', 'Commonwealth of the Bahamas': 'Bahamas', 'Bosnia and Herzegovina': 'Bósnia-Herzegóvina', 'Republic of Bosnia and Herzegovina': 'Bósnia-Herzegóvina', 'Saint Barthélemy': 'São Bartolomeu', 'Belarus': 'Bielo-Rússia', 'Republic of Belarus': 'Bielo-Rússia', 'Belize': 'Belize', 'Bermuda': 'Bermuda', 'Bolivia, Plurinational State of': 'Bolívia', 'Bolivia': 'Bolívia', 'Plurinational State of Bolivia': 'Bolívia', 'Brazil': 'Brasil', 'Federative Republic of Brazil': 'Brasil', 'Barbados': 'Barbados', 'Brunei Darussalam': 'Brunei', 'Bhutan': 'Butão', 'Kingdom of Bhutan': 'Butão', 'Bouvet Island': 'Ilha Bouvet', 'Botswana': 'Botsuana', 'Republic of Botswana': 'Botsuana', 'Central African Republic': 'República Centro-Africana', 'Canada': 'Canadá', 'Cocos (Keeling) Islands': 'Ilhas Cocos', 'Switzerland': 'Suíça', 'Swiss Confederation': 'Suíça', 'Chile': 'Chile', 'Republic of Chile': 'Chile', 'China': 'China', "People's Republic of China": 'China', "Côte d'Ivoire": 'Costa do Marfim', "Republic of Côte d'Ivoire": 'Costa do Marfim', 'Cameroon': 'Camarões', 'Republic of Cameroon': 'Camarões', 'Congo, The Democratic Republic of the': 'Congo, República Democrática do', 'Congo': 'Congo', 'Republic of the Congo': 'Congo', 'Cook Islands': 'Ilhas Cook', 'Colombia': 'Colômbia', 'Republic of Colombia': 'Colômbia', 'Comoros': 'Comores', 'Union of the Comoros': 'Comores', 'Cabo Verde': 'Cabo Verde', 'Republic of Cabo Verde': 'Cabo Verde', 'Costa Rica': 'Costa Rica', 'Republic of Costa Rica': 'Costa Rica', 'Cuba': 'Cuba', 'Republic of Cuba': 'Cuba', 'Curaçao': 'Curaçao', 'Christmas Island': 'Ilha Christmas', 'Cayman Islands': 'Ilhas Cayman', 'Cyprus': 'Chipre', 'Republic of Cyprus': 'Chipre', 'Czechia': 'República Tcheca', 'Czech Republic': 'República Tcheca', 'Germany': 'Alemanha', 'Federal Republic of Germany': 'Alemanha', 'Djibouti': 'Djibuti', 'Republic of Djibouti': 'Djibuti', 'Dominica': 'Domínica', 'Commonwealth of Dominica': 'Domínica', 'Denmark': 'Dinamarca', 'Kingdom of Denmark': 'Dinamarca', 'Dominican Republic': 'República Dominicana', 'Algeria': 'Argélia', "People's Democratic Republic of Algeria": 'Argélia', 'Ecuador': 'Equador', 'Republic of Ecuador': 'Equador', 'Egypt': 'Egito', 'Arab Republic of Egypt': 'Egito', 'Eritrea': 'Eritréia', 'the State of Eritrea': 'Eritréia', 'Western Sahara': 'Saara Ocidental', 'Spain': 'Espanha', 'Kingdom of Spain': 'Espanha', 'Estonia': 'Estônia', 'Republic of Estonia': 'Estônia', 'Ethiopia': 'Etiópia', 'Federal Democratic Republic of Ethiopia': 'Etiópia', 'Finland': 'Finlândia', 'Republic of Finland': 'Finlândia', 'Fiji': 'Fiji', 'Republic of Fiji': 'Fiji', 'Falkland Islands (Malvinas)': 'Ilhas Malvinas (Falkland)', 'France': 'França', 'French Republic': 'França', 'Faroe Islands': 'Ilhas Faroe', 'Micronesia, Federated States of': 'Micronésia, Estados Federados da', 'Federated States of Micronesia': 'Micronésia, Estados Federados da', 'Gabon': 'Gabão', 'Gabonese Republic': 'Gabão', 'United Kingdom': 'Reino Unido', 'United Kingdom of Great Britain and Northern Ireland': 'Reino Unido', 'Georgia': 'Geórgia', 'Guernsey': 'Guernsey', 'Ghana': 'Gana', 'Republic of Ghana': 'Gana', 'Gibraltar': 'Gibraltar', 'Guinea': 'Guiné', 'Republic of Guinea': 'Guiné', 'Guadeloupe': 'Guadalupe', 'Gambia': 'Gâmbia', 'Republic of the Gambia': 'Gâmbia', 'Guinea-Bissau': 'Guiné-Bissau', 'Republic of Guinea-Bissau': 'Guiné-Bissau', 'Equatorial Guinea': 'Guiné Equatorial', 'Republic of Equatorial Guinea': 'Guiné Equatorial', 'Greece': 'Grécia', 'Hellenic Republic': 'Grécia', 'Grenada': 'Granada', 'Greenland': 'Groenlândia', 'Guatemala': 'Guatemala', 'Republic of Guatemala': 'Guatemala', 'French Guiana': 'Guiana Francesa', 'Guam': 'Guam', 'Guyana': 'Guiana', 'Republic of Guyana': 'Guiana', 'Hong Kong': 'Hong Kong', 'Hong Kong Special Administrative Region of China': 'Hong Kong', 'Heard Island and McDonald Islands': 'Ilha Heard e Ilhas McDonald', 'Honduras': 'Honduras', 'Republic of Honduras': 'Honduras', 'Croatia': 'Croácia', 'Republic of Croatia': 'Croácia', 'Haiti': 'Haiti', 'Republic of Haiti': 'Haiti', 'Hungary': 'Hungria', 'Indonesia': 'Indonésia', 'Republic of Indonesia': 'Indonésia', 'Isle of Man': 'Ilha de Man', 'India': 'Índia', 'Republic of India': 'Índia', 'British Indian Ocean Territory': 'Território Britânico do Oceano Índico', 'Ireland': 'Irlanda', 'Iran, Islamic Republic of': 'Irão', 'Iran': 'Irã', 'Islamic Republic of Iran': 'Irão', 'Iraq': 'Iraque', 'Republic of Iraq': 'Iraque', 'Iceland': 'Islândia', 'Republic of Iceland': 'Islândia', 'Israel': 'Israel', 'State of Israel': 'Israel', 'Italy': 'Itália', 'Italian Republic': 'Itália', 'Jamaica': 'Jamaica', 'Jersey': 'Jersey', 'Jordan': 'Jordânia', 'Hashemite Kingdom of Jordan': 'Jordânia', 'Japan': 'Japão', 'Kazakhstan': 'Cazaquistão', 'Republic of Kazakhstan': 'Cazaquistão', 'Kenya': 'Quênia', 'Republic of Kenya': 'Quênia', 'Kyrgyzstan': 'Quirguistão', 'Kyrgyz Republic': 'Quirguistão', 'Cambodia': 'Camboja', 'Kingdom of Cambodia': 'Camboja', 'Kiribati': 'Kiribati', 'Republic of Kiribati': 'Kiribati', 'Saint Kitts and Nevis': 'São Cristóvão e Névis', 'Korea, Republic of': 'Coreia do Sul', 'South Korea': 'Coreia do Sul', 'Kuwait': 'Kuwait', 'State of Kuwait': 'Kuwait', "Lao People's Democratic Republic": 'Laos', 'Laos': 'Laos', 'Lebanon': 'Líbano', 'Lebanese Republic': 'Líbano', 'Liberia': 'Libéria', 'Republic of Liberia': 'Libéria', 'Libya': 'Líbia', 'Saint Lucia': 'Santa Lúcia', 'Liechtenstein': 'Liechtenstein', 'Principality of Liechtenstein': 'Liechtenstein', 'Sri Lanka': 'Sri Lanka', 'Democratic Socialist Republic of Sri Lanka': 'Sri Lanka', 'Lesotho': 'Lesoto', 'Kingdom of Lesotho': 'Lesoto', 'Lithuania': 'Lituânia', 'Republic of Lithuania': 'Lituânia', 'Luxembourg': 'Luxemburgo', 'Grand Duchy of Luxembourg': 'Luxemburgo', 'Latvia': 'Letônia', 'Republic of Latvia': 'Letônia', 'Macao': 'Macau', 'Macao Special Administrative Region of China': 'Macau', 'Saint Martin (French part)': 'São Martim (parte francesa)', 'Morocco': 'Marrocos', 'Kingdom of Morocco': 'Marrocos', 'Monaco': 'Mônaco', 'Principality of Monaco': 'Mônaco', 'Moldova, Republic of': 'Moldávia', 'Moldova': 'Moldávia', 'Republic of Moldova': 'Moldávia', 'Madagascar': 'Madagascar', 'Republic of Madagascar': 'Madagascar', 'Maldives': 'Maldivas', 'Republic of Maldives': 'Maldivas', 'Mexico': 'México', 'United Mexican States': 'México', 'Marshall Islands': 'Ilhas Marshall', 'Republic of the Marshall Islands': 'Ilhas Marshall', 'North Macedonia': 'Macedônia do Norte', 'Republic of North Macedonia': 'Macedônia do Norte', 'Mali': 'Mali', 'Republic of Mali': 'Mali', 'Malta': 'Malta', 'Republic of Malta': 'Malta', 'Myanmar': 'Myanmar', 'Republic of Myanmar': 'Myanmar', 'Montenegro': 'Montenegro', 'Mongolia': 'Mongólia', 'Northern Mariana Islands': 'Ilhas Marianas do Norte', 'Commonwealth of the Northern Mariana Islands': 'Ilhas Marianas do Norte', 'Mozambique': 'Moçambique', 'Republic of Mozambique': 'Moçambique', 'Mauritania': 'Mauritânia', 'Islamic Republic of Mauritania': 'Mauritânia', 'Montserrat': 'Montserrat', 'Martinique': 'Martinica', 'Mauritius': 'Maurício', 'Republic of Mauritius': 'Maurício', 'Malawi': 'Malaui', 'Republic of Malawi': 'Malaui', 'Malaysia': 'Malásia', 'Mayotte': 'Maiote', 'Namibia': 'Namíbia', 'Republic of Namibia': 'Namíbia', 'New Caledonia': 'Nova Caledônia', 'Niger': 'Níger', 'Republic of the Niger': 'Níger', 'Norfolk Island': 'Ilha Norfolk', 'Nigeria': 'Nigéria', 'Federal Republic of Nigeria': 'Nigéria', 'Nicaragua': 'Nicarágua', 'Republic of Nicaragua': 'Nicarágua', 'Niue': 'Niue', 'Netherlands': 'Países Baixos', 'Kingdom of the Netherlands': 'Países Baixos', 'Norway': 'Noruega', 'Kingdom of Norway': 'Noruega', 'Nepal': 'Nepal', 'Federal Democratic Republic of Nepal': 'Nepal', 'Nauru': 'Nauru', 'Republic of Nauru': 'Nauru', 'New Zealand': 'Nova Zelândia', 'Oman': 'Omã', 'Sultanate of Oman': 'Omã', 'Pakistan': 'Paquistão', 'Islamic Republic of Pakistan': 'Paquistão', 'Panama': 'Panamá', 'Republic of Panama': 'Panamá', 'Pitcairn': 'Pitcairn', 'Peru': 'Peru', 'Republic of Peru': 'Peru', 'Philippines': 'Filipinas', 'Republic of the Philippines': 'Filipinas', 'Palau': 'Palau', 'Republic of Palau': 'Palau', 'Papua New Guinea': 'Papua-Nova Guiné', 'Independent State of Papua New Guinea': 'Papua-Nova Guiné', 'Poland': 'Polônia', 'Republic of Poland': 'Polônia', 'Puerto Rico': 'Porto Rico', "Korea, Democratic People's Republic of": 'Coreia do Norte', 'North Korea': 'Coreia do Norte', "Democratic People's Republic of Korea": 'Coreia do Norte', 'Portugal': 'Portugal', 'Portuguese Republic': 'Portugal', 'Paraguay': 'Paraguai', 'Republic of Paraguay': 'Paraguai', 'Palestine, State of': 'Palestina, Estado da', 'the State of Palestine': 'Palestina, Estado da', 'French Polynesia': 'Polinésia Francesa', 'Qatar': 'Catar', 'State of Qatar': 'Catar', 'Réunion': 'Reunião', 'Romania': 'Romênia', 'Russian Federation': 'Federação Russa', 'Rwanda': 'Ruanda', 'Rwandese Republic': 'Ruanda', 'Saudi Arabia': 'Arábia Saudita', 'Kingdom of Saudi Arabia': 'Arábia Saudita', 'Sudan': 'Sudão', 'Republic of the Sudan': 'Sudão', 'Senegal': 'Senegal', 'Republic of Senegal': 'Senegal', 'Singapore': 'Cingapura', 'Republic of Singapore': 'Cingapura', 'South Georgia and the South Sandwich Islands': 'Geórgia do Sul e Ilhas Sandwich do Sul', 'Saint Helena, Ascension and Tristan da Cunha': 'Santa Helena, Ascensão e Tristão da Cunha', 'Svalbard and Jan Mayen': 'Svalbard e a Ilha de Jan Mayen', 'Solomon Islands': 'Ilhas Salomão', 'Sierra Leone': 'Serra Leoa', 'Republic of Sierra Leone': 'Serra Leoa', 'El Salvador': 'El Salvador', 'Republic of El Salvador': 'El Salvador', 'San Marino': 'São Marino', 'Republic of San Marino': 'São Marino', 'Somalia': 'Somália', 'Federal Republic of Somalia': 'Somália', 'Saint Pierre and Miquelon': 'São Pedro e Miquelon', 'Serbia': 'Sérvia', 'Republic of Serbia': 'Sérvia', 'South Sudan': 'Sudão do Sul', 'Republic of South Sudan': 'Sudão do Sul', 'Sao Tome and Principe': 'São Tomé e Príncipe', 'Democratic Republic of Sao Tome and Principe': 'São Tomé e Príncipe', 'Suriname': 'Suriname', 'Republic of Suriname': 'Suriname', 'Slovakia': 'Eslováquia', 'Slovak Republic': 'Eslováquia', 'Slovenia': 'Eslovênia', 'Republic of Slovenia': 'Eslovênia', 'Sweden': 'Suécia', 'Kingdom of Sweden': 'Suécia', 'Eswatini': 'Suazilândia', 'Kingdom of Eswatini': 'Suazilândia', 'Sint Maarten (Dutch part)': 'São Martim (parte holandesa)', 'Seychelles': 'Seychelles', 'Republic of Seychelles': 'Seychelles', 'Syrian Arab Republic': 'Síria', 'Syria': 'Síria', 'Turks and Caicos Islands': 'Ilhas Turks e Caicos', 'Chad': 'Chade', 'Republic of Chad': 'Chade', 'Togo': 'Togo', 'Togolese Republic': 'Togo', 'Thailand': 'Tailândia', 'Kingdom of Thailand': 'Tailândia', 'Tajikistan': 'Tadjiquistão', 'Republic of Tajikistan': 'Tadjiquistão', 'Tokelau': 'Toquelau', 'Turkmenistan': 'Turcomenistão', 'Timor-Leste': 'Timor Leste', 'Democratic Republic of Timor-Leste': 'Timor Leste', 'Tonga': 'Tonga', 'Kingdom of Tonga': 'Tonga', 'Trinidad and Tobago': 'Trinidade e Tobago', 'Republic of Trinidad and Tobago': 'Trinidade e Tobago', 'Tunisia': 'Tunísia', 'Republic of Tunisia': 'Tunísia', 'Türkiye': 'Turquia', 'Republic of Türkiye': 'Turquia', 'Tuvalu': 'Tuvalu', 'Taiwan, Province of China': 'Taiwan', 'Taiwan': 'Taiwan', 'Tanzania, United Republic of': 'Tanzânia', 'Tanzania': 'Tanzânia', 'United Republic of Tanzania': 'Tanzânia', 'Uganda': 'Uganda', 'Republic of Uganda': 'Uganda', 'Ukraine': 'Ucrânia', 'United States Minor Outlying Islands': 'Ilhas Menores Distantes dos Estados Unidos', 'Uruguay': 'Uruguai', 'Eastern Republic of Uruguay': 'Uruguai', 'United States': 'Estados Unidos', 'United States of America': 'Estados Unidos', 'Uzbekistan': 'Uzbequistão', 'Republic of Uzbekistan': 'Uzbequistão', 'Holy See (Vatican City State)': 'Santa Sé (Cidade-Estado do Vaticano)', 'Saint Vincent and the Grenadines': 'São Vicente e Granadinas', 'Venezuela, Bolivarian Republic of': 'Venezuela', 'Venezuela': 'Venezuela', 'Bolivarian Republic of Venezuela': 'Venezuela', 'Virgin Islands, British': 'Ilhas Virgens Britânicas', 'British Virgin Islands': 'Ilhas Virgens Britânicas', 'Virgin Islands, U.S.': 'Ilhas Virgens dos Estados Unidos', 'Virgin Islands of the United States': 'Ilhas Virgens dos Estados Unidos', 'Viet Nam': 'Vietnã', 'Vietnam': 'Vietnã', 'Socialist Republic of Viet Nam': 'Vietnã', 'Vanuatu': 'Vanuatu', 'Republic of Vanuatu': 'Vanuatu', 'Wallis and Futuna': 'Wallis e Futuna', 'Samoa': 'Samoa', 'Independent State of Samoa': 'Samoa', 'Yemen': 'Iêmen', 'Republic of Yemen': 'Iêmen', 'South Africa': 'África do Sul', 'Republic of South Africa': 'África do Sul', 'Zambia': 'Zâmbia', 'Republic of Zambia': 'Zâmbia', 'Zimbabwe': 'Zimbábue', 'Republic of Zimbabwe': 'Zimbábue', 'Russia': 'Rússia', 'Turkey': 'Turquia', 'Soviet Union': 'União Soviética', 'Yugoslavia': 'Iugoslávia', 'East Germany': 'Alemanha Oriental', 'Czechoslovakia': 'Tchecoslováquia', 'Macedonia': 'Macedônia do Norte', 'Palestinian Territory': 'Palestina', 'Serbia and Montenegro': 'Sérvia e Montenegro'}
+--- a/resources/site-packages/elementum/navigation.py
++++ b/resources/site-packages/elementum/navigation.py
+@@ -18,6 +18,7 @@
+ from elementum.config import ELEMENTUMD_HOST
+ from elementum.addon import ADDON, ADDON_ID, ADDON_PATH
+ from elementum.infotag_helper import InfoTagHelper
++from elementum.countries_ptbr import NAMES as COUNTRIES_PTBR
+ from elementum.osarch import PLATFORM
+ from elementum.unicode import to_unicode
+ from elementum.util import current_view, notify, getLocalizedString, getLocalizedLabel, getLocalizedText, interface_language, json
+@@ -103,6 +104,18 @@
+ 
+     return labels
+ 
++def show_country(item):
++    """ Local customization: country of origin in Portuguese (the skin shows it below the cover). """
++    info = item.get("info") or {}
++    countries = info.get("country")
++    if not countries or info.get("mediatype") not in ("movie", "tvshow"):
++        return
++    if not isinstance(countries, list):
++        countries = [countries]
++    countries = [COUNTRIES_PTBR.get(c, c) for c in countries]
++    info["country"] = countries
++
++
+ def getInfoLabels():
+     id_list = [int(s) for s in sys.argv[0].split("/") if s.isdigit()]
+     tmdb_id = id_list[0] if id_list else None
+@@ -512,6 +525,8 @@
+                 item["label2"] = getLocalizedText(item["label2"])
+             item["label2"] = six.ensure_text(item["label2"], 'utf-8')
+ 
++        show_country(item)
++
+         if PLATFORM['kodi'] >= 19:
+             listItem = xbmcgui.ListItem(
+                 label=item["label"],
+--- a/resources/site-packages/elementum/settings_file.py
++++ b/resources/site-packages/elementum/settings_file.py
+@@ -160,7 +160,9 @@
+ def kodi_interface_language(get_language):
+     """Kodi's interface language with its region ("pt-br"): Elementum translates its texts for Kodi into it.
+     The "language" setting is the metadata language and can differ."""
+-    return (get_language("iso", True) or kodi_language(get_language)).lower()
++    # Local fix: Kodi reports Brazilian Portuguese as "pb-BR", which Elementum does not know
++    lang = (get_language("iso", True) or kodi_language(get_language)).lower()
++    return "pt" + lang[2:] if lang.split("-")[0] == "pb" else lang
+ 
+ 
+ def kodi_region(get_language):
