@@ -12,6 +12,7 @@ import urllib.request, urllib.parse, urllib.error
 from pathlib import Path
 import i18n, tvcast
 from i18n import tr, trn
+from tv import search_socket
 
 OWN = i18n.LANG.split("-")[0].lower()       # language of the app without the region
 DEC = tr("1.5")[1]                          # decimal mark
@@ -29,6 +30,7 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chr
 class PlayError(Exception):
     """Error with a message ready for the user. `code` identifies the ones that other code has to recognise."""
     def __init__(self, text="", code=""): super().__init__(text); self.code = code
+    def reply(self): return {"ok": False, "error": str(self), "code": self.code}
 
 
 def youtube_id(url):
@@ -627,7 +629,7 @@ class Dlna:
 
     def _discover(self):
         """Finds the MediaRenderer of the TV by SSDP, filtering by its IP, since the network may have other receivers."""
-        s = tvcast.search_socket(1.0)
+        s = search_socket(1.0)
         msg = ('M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\n'
                'ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n').encode()
         loc = None
@@ -829,12 +831,12 @@ class Cancelled(PlayError):
 
 
 class Player:
-    """State and commands of "Play on the TV". `tvcall` calls the SSAP of the TV with uri and payload; `tv_ip` and `my_ip` give the addresses."""
+    """State and commands of "Play on the TV". `tv` gives the connected TV or raises PlayError; `tv_ip` and `my_ip` give the addresses."""
     BUFFER_FALLBACK = 12.0       # seconds of continuous buffering without subtitles until "auto" changes to the native player
     TELL_EVERY = 3.0
-    def __init__(self, tv_ip, my_ip, tvcall, on_change=None, tvkey=None, sub_scale=1.0, sub_delay=0.0, sub_pos=0.0, play_mode="auto"):
+    def __init__(self, tv_ip, my_ip, tv, on_change=None, tvkey=None, sub_scale=1.0, sub_delay=0.0, sub_pos=0.0, play_mode="auto"):
         self.tvkey = tvkey                      # remote key: the browser only goes full screen with an OK from "the user"
-        self.tv_ip = tv_ip; self.my_ip = my_ip; self.tvcall = tvcall; self.on_change = on_change or (lambda: None)
+        self.tv_ip = tv_ip; self.my_ip = my_ip; self.get_tv = tv; self.on_change = on_change or (lambda: None)
         self.sub_scale = float(sub_scale) if isinstance(sub_scale, (int, float)) and not isinstance(sub_scale, bool) and 0.5 <= sub_scale <= 2 else 1.0
         self.sub_delay = float(sub_delay) if isinstance(sub_delay, (int, float)) and not isinstance(sub_delay, bool) and abs(sub_delay) <= SUB_DELAY_MAX else 0.0
         self.sub_pos = float(sub_pos) if isinstance(sub_pos, (int, float)) and not isinstance(sub_pos, bool) and 0 <= sub_pos <= 40 else 0.0
@@ -1574,7 +1576,7 @@ class Player:
             if gen != self.gen: self.srv.drop(tok); raise PlayError(tr("Canceled"))
             self.tok = tok; self.cur = ("web", src, page)
         self._set(active=True, state="LOADING", title=src.title, kind=src.kind, dur=0.0, pos=0.0, error="")
-        try: self.tvcall("system.launcher/open", {"target": f"{base}{self.srv.port}/{src.sub_tok}"})
+        try: self.get_tv().open_url(f"{base}{self.srv.port}/{src.sub_tok}")
         except Exception:
             with self.lock: self.cur = None; self.tok = None
             self.srv.drop(tok); raise
@@ -1784,8 +1786,6 @@ class Player:
             last_t = time.time()
 
     # ---- the TV showing the computer through HDMI: the video stays on hold, paused, until it comes back
-    BROWSER = "com.webos.app.browser"
-
     def _page(self): cur = self.cur; return cur[2] if cur and cur[0] == "web" else None
 
     def held(self): pg = self._page(); return self.parked is not None or bool(pg and pg.held)
@@ -1810,9 +1810,9 @@ class Player:
         if pg and not pg.held and pg.resume: pg.resume = False; pg.send("play")
         elif self.parked is not None: self.back()
 
-    def tv_app(self, aid):
-        """The TV changed app or input. On HDMI it freezes the page of the video, which stays alive and returns at the same frame."""
-        pg = self._page(); hdmi = str(aid or "").startswith("com.webos.app.hdmi")
+    def tv_app(self, kind):
+        """The TV changed app or input, with the kinds of TV.kind. On HDMI it freezes the page of the video, which stays alive and returns at the same frame."""
+        pg = self._page(); hdmi = kind == "hdmi"
         if not pg:
             if self.parked is not None and hdmi: self.park_tv = True
             elif self.parked is not None and self.park_tv: self.park_tv = False; threading.Thread(target=self._park_end, args=(self.gen,), daemon=True).start()
@@ -1823,7 +1823,7 @@ class Player:
             pg.held = True; pg.away = False; self.log("the TV went to HDMI: video on hold"); self._set(state="PAUSED")
         elif not hdmi and (pg.held or pg.away):
             pg.grace = time.time()
-            if aid != self.BROWSER:                  # if the browser does not return in 15 s, the video ends
+            if kind != "browser":                  # if the browser does not return in 15 s, the video ends
                 if pg.held: pg.away = True; pg.held = False; self.log("the TV left HDMI for another app")
                 return
             play, pg.resume = pg.resume, False; pg.held = pg.away = False
@@ -1865,7 +1865,7 @@ class Player:
             if gen != self.gen or pg is not self._page(): return
             src = self.cur[1]; pos = self.st["pos"]
         pg.reopen(pos, play); pg.grace = time.time(); self.log(f"the page did not come back: opening it again at {pos:.0f}s")
-        try: self.tvcall("system.launcher/open", {"target": f"http://{self.my_ip()}:{self.srv.port}/{src.sub_tok}"})
+        try: self.get_tv().open_url(f"http://{self.my_ip()}:{self.srv.port}/{src.sub_tok}")
         except Exception: pass
 
     def back(self, play=None):
@@ -1873,7 +1873,7 @@ class Player:
         pg = self._page()
         if pg and pg.held:
             if play is not None: pg.resume = play
-            self.tvcall("system.launcher/launch", {"id": self.BROWSER}); return True
+            self.get_tv().open_browser(); return True
         if self.parked is None: return False
         pos, self.parked = self.parked, None; src = self.cur[1] if self.cur else None
         if src is None: return False
@@ -1974,7 +1974,7 @@ class Player:
             except PlayError: pass
         elif cur and cur[0] == "web":
             if held:                                 # while frozen it would not hear the "stop"
-                try: self.tvcall("system.launcher/close", {"id": self.BROWSER}, None)
+                try: self.get_tv().close_browser()
                 except PlayError: pass
             cur[2].send("stop"); self._drop_later(tok, 4 if cur[2].seen else 30); tok = None
         if tok: self.srv.drop(tok)
