@@ -17,12 +17,12 @@ sys.path.insert(0, HERE)
 import i18n
 from i18n import tr, trn
 import pcfiles, tvcast, webui, ytkb, gshort, playto, airrecv, pcremote, pwfocus, netlog, pcscreen
+from entries import APP_ID, fix_autostart, install_launcher, set_autostart
 from qrcode_min import qr_matrix
 import elempatch, koditv, kodilink, kodiwidget
 import secrets
 from concurrent.futures import Future
 
-APP_ID = "local.tvcast"
 MONITORS = [tr("Mirror the real screen"), tr("Virtual monitor"), tr("Only one window (experimental)")]
 SRC_VIRTUAL, SRC_WINDOW = 1, 2
 RESOLUTIONS = ["1280x720", "1366x768", "1600x900", "1920x1080", "2560x1440", "3840x2160"]
@@ -291,37 +291,6 @@ def tcp_ok(host, timeout=2):
             socket.create_connection((host, port), timeout=timeout).close(); return True
         except OSError: pass
     return False
-
-
-# ---------- start with the system ----------
-def desktop_entry(background):
-    q = lambda p: '"' + re.sub(r'[\\"`$]', lambda m: "\\" * (4 if m[0] == "\\" else 2) + m[0].replace("\\", ""), p).replace("%", "%%") + '"'
-    exe = f"{q(sys.executable)} {q(os.path.join(HERE, 'tvcast_qt.py'))}" + (" --background" if background else "")
-    return (f"[Desktop Entry]\nType=Application\nName=TV Cast\nComment={tr('Cast the screen to the LG TV and control it')}\n"
-            f"Exec={exe}\nIcon=video-display\nTerminal=false\nCategories=AudioVideo;Video;Network;\n"
-            "StartupNotify=false\nX-KDE-autostart-delay=3\nX-GNOME-Autostart-enabled=true\n")
-
-
-def install_launcher():
-    p = Path.home() / ".local/share/applications" / f"{APP_ID}.desktop"
-    try: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(desktop_entry(False))
-    except OSError: pass
-
-
-def fix_autostart():
-    """Points an existing entry to this copy, in case the app moved. An entry the user removed stays removed."""
-    p = Path.home() / ".config/autostart" / f"{APP_ID}.desktop"
-    try:
-        if p.is_file() and p.read_text() != desktop_entry(True): p.write_text(desktop_entry(True))
-    except (OSError, ValueError): pass
-
-
-def set_autostart(on):
-    p = Path.home() / ".config/autostart" / f"{APP_ID}.desktop"
-    try:
-        if on: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(desktop_entry(True))
-        else: p.unlink(missing_ok=True)
-    except OSError: pass
 
 
 def glyph_color(): return theme_info()["fg"]
