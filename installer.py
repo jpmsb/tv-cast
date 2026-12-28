@@ -21,11 +21,11 @@ PORTS = "8765-8799/tcp", "8765-8799/udp", "7100-7102/tcp", "7100-7102/udp"
 # what each part needs to be built: file, sources, commands, and the packages by family of distribution
 PARTS = {
     "rtc": ("tvcast-rtc", ("go.mod", "go.sum", "main.go", "build.sh"), ("go",), {"suse": "go", "fedora": "golang", "debian": "golang-go", "arch": "go"}),
-    "airplay": ("doubletake", (".rev", "tvcast.patch", "build.sh"), ("go", "git", "gcc"),
-                {"suse": "go git gcc fdk-aac-devel", "fedora": "golang git gcc fdk-aac-free-devel", "debian": "golang-go git gcc libfdk-aac-dev", "arch": "go git gcc libfdk-aac"}),
-    "airplay-rx": ("uxplay", (".rev", "build.sh"), ("git", "cmake", "g++", "make"),
-                   {"suse": "git cmake gcc-c++ make libplist-2_0-devel libopenssl-devel gstreamer-devel gstreamer-plugins-base-devel avahi-compat-mDNSResponder-devel",
-                    "fedora": "git cmake gcc-c++ make libplist-devel openssl-devel gstreamer1-devel gstreamer1-plugins-base-devel avahi-compat-libdns_sd-devel",
+    "airplay": ("doubletake", (".rev", "tvcast.patch", "build.sh"), ("go", "git", "gcc", "pkg-config"),
+                {"suse": "go git gcc pkgconf-pkg-config fdk-aac-devel", "fedora": "golang git gcc pkgconf-pkg-config fdk-aac-free-devel", "debian": "golang-go git gcc pkgconf libfdk-aac-dev", "arch": "go git gcc pkgconf libfdk-aac"}),
+    "airplay-rx": ("uxplay", (".rev", "build.sh"), ("git", "cmake", "g++", "make", "pkg-config"),
+                   {"suse": "git cmake gcc-c++ make pkgconf-pkg-config libplist-2_0-devel libopenssl-devel gstreamer-devel gstreamer-plugins-base-devel avahi-compat-mDNSResponder-devel",
+                    "fedora": "git cmake gcc-c++ make pkgconf-pkg-config libplist-devel openssl-devel gstreamer1-devel gstreamer1-plugins-base-devel avahi-compat-libdns_sd-devel",
                     "debian": "git cmake g++ make pkgconf libplist-dev libssl-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libavahi-compat-libdnssd-dev",
                     "arch": "git cmake gcc make pkgconf libplist openssl gstreamer gst-plugins-base-libs avahi"})}
 
