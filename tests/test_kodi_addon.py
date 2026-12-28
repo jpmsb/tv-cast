@@ -110,6 +110,14 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(sorted(json.loads(x)["msg"][0] for x in b"".join(got).splitlines()), ["a", "b"])
 
 
+    def test_seconds_on_a_button_do_not_make_another_screen(self):
+        n = nav.Nav(mock.Mock(panel=None)); n.rec_v = n.svc.recent.ver; n.play = n.search = lambda *a: None; n.send = mock.Mock(); shown = {"Control.GetLabel(1)": "Elementum", "Control.GetLabel(9)": "Keep?", "Control.GetLabel(10)": "No"}
+        self.addCleanup(setattr, xbmc.getInfoLabel, "side_effect", None); self.addCleanup(setattr, xbmc.getCondVisibility, "side_effect", None); xbmc.getInfoLabel.side_effect = lambda k: shown.get(k, ""); xbmc.getCondVisibility.side_effect = lambda k: k.startswith("Control.IsVisible(1")
+        gui.getCurrentWindowId.return_value, gui.getCurrentWindowDialogId.return_value = 10000, nav.CONFIRM; got = []
+        for yes, text in (("Yes (15 s)", "Keep?"), ("Yes (14 s)", "Keep?"), ("Yes (14 s)", "Delete?")): shown["Control.GetLabel(11)"], shown["Control.GetLabel(9)"] = yes, text; n.look(); got.append((n.gen, n.state["buttons"][0]))
+        self.assertEqual(got, [(1, [11, "Yes (15 s)"]), (1, [11, "Yes (14 s)"]), (2, [11, "Yes (14 s)"])]); self.assertEqual(n.send.call_count, 3)
+
+
 def strings(lang):
     po = (ADDON / f"resources/language/resource.language.{lang}/strings.po").read_text(encoding="utf-8")
     return {int(i): b or a for i, a, b in re.findall(r'msgctxt "#(\d+)"\nmsgid "(.*)"\nmsgstr "(.*)"', po)}
