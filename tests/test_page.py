@@ -310,6 +310,12 @@ class DownTest(PageTest):
         self.js("D.down=[{...X,off:true,held:true,rate:0}];kApply(D,true)"); self.assertEqual(self.js(line), "Coyote Vs. Acme (2026)|Paused · 42.0%"); self.js("D.down=[{...X,off:true}];kApply(D,true)"); self.assertEqual(self.js(line), "Torrents|1 item unfinished · 420.0 MB"); self.js("D.st.home=false;kApply(D,true)"); self.assertEqual(self.js(line), "")
         self.js("D.down=[X];D.st={...D.st,play:{title:'x',pos:1,dur:9,paused:false,tv:false,buf:false,lvl:0,down:{p:1,rate:1,size:1,up:0,seeds:1,eta:1}}};kApply(D,true)"); self.assertEqual(self.js(line), ""); self.js("D.down=[];kApply(D,true)"); self.assertEqual(self.js("$('#to-i').textContent"), "No torrents in Elementum")
 
+    def test_seconds_on_a_button_change_without_replacing_it(self):
+        self.js("""window.D={on:true,app:'on',g:'g',msg:[0,''],items:{},recent:[],down:[],st:{kind:'buttons',title:'Home',path:'',head:'Elementum',body:'Keep?',focus:'',busy:false,play:null,dlg:true,home:false,n:0,cur:11,lists:[],btns:[],buttons:[[11,'Yes (15 s)'],[10,'No']]}};
+        kLink=()=>{};document.querySelector('nav [data-tab=kodi]').click();kApply(D,true)"""); show = "[...document.querySelectorAll('#k-stage .kact button')].map(b=>b.textContent).join()"; self.assertEqual(self.js(show), "No,Yes (15 s)"); self.shoot("ask")
+        self.js("window.B=document.querySelector('#k-stage button[data-i=\"11\"]');D.st={...D.st,buttons:[[11,'Yes (9 s)'],[10,'No']]};kApply(D,false)"); self.assertEqual(self.js(show), "No,Yes (9 s)"); self.assertTrue(self.js("B.isConnected"))
+        self.js("B.click()"); time.sleep(.3); self.assertEqual([(c["cmd"], c["i"]) for c in self.core.calls if c.get("cmd") == "btn"], [("btn", 11)])
+
     def test_deleting(self):
         self.js("""window.X=(c,n,o)=>({id:c.repeat(40),name:n,kind:'done',use:false,p:100,size:5e9,rate:0,eta:null,off:false,held:false,...o});window.D={on:true,app:'on',g:'g',msg:[0,''],items:{},recent:[],free:33e9,down:[X('a','Coyote Vs. Acme (2026)'),X('b','Harry Potter and the Philosopher\\'s Stone S01E02',{kind:'down',p:42,rate:4e6,eta:720}),X('c','Send Help (2026)',{use:true}),X('d','Victorian Psycho (2026)',{kind:'seed'})],
         st:{kind:'list',title:'Home',path:'',head:'',body:'',focus:'',busy:false,play:null,dlg:false,home:true,n:0,cur:0,lists:[],btns:[]}};kLink=()=>{};document.querySelector('nav [data-tab=kodi]').click();kApply(D,true);sheetOpen('#sh-tor')"""); time.sleep(.4)
