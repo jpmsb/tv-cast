@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds doubletake, the AirPlay 2 sender, with the changes of TV Cast. Needs git, Go, gcc, pkg-config and the development files of fdk-aac.
-# Code and license of doubletake: LGPL-3.0-or-later.
+# Code and license of doubletake: LGPL-3.0-or-later. SOURCES keeps a copy of the sources in that folder.
 set -e
 cd "$(dirname "$0")"
 HERE="$PWD"
@@ -11,3 +11,5 @@ cd "$T/src"
 git checkout -q "$(cat "$HERE/.rev")"
 git apply "$HERE/tvcast.patch"
 CGO_ENABLED=1 go build -trimpath -tags fdk_aac -ldflags="-s -w" -o "$HERE/doubletake" ./cmd/doubletake
+cat LICENSE COPYING.GPL > "$HERE/LICENSE.doubletake"
+if [ -n "$SOURCES" ]; then mkdir -p "$SOURCES" && cp -r . "$SOURCES"; fi
