@@ -2,11 +2,11 @@
 """TV Cast: Qt6 window that casts the screen and controls an LG webOS TV.
 It lives in the system tray, starts with the session, finds the TV by itself and reconnects when it turns on.
 Usage: ./tvcast_qt.py [--background], where --background starts only in the tray."""
-import fcntl, os, re, sys, time, signal, subprocess, threading, socket, ssl, queue
+import fcntl, hashlib, os, re, sys, time, signal, subprocess, threading, socket, ssl, queue
 from pathlib import Path
 from PyQt6.QtCore import Qt, QObject, pyqtSignal, QTimer, QSize, QPointF, QRectF, QRegularExpression, QLocale, QStandardPaths
-from PyQt6.QtGui import QImage, QPixmap, QIcon, QAction, QGuiApplication, QPainter, QColor, QRadialGradient, QRegion, QPolygonF, QPen, QPalette, QRegularExpressionValidator
-from PyQt6.QtNetwork import QLocalServer, QLocalSocket, QNetworkInterface, QAbstractSocket
+from PyQt6.QtGui import QImage, QPixmap, QIcon, QGuiApplication, QPainter, QColor, QRadialGradient, QRegion, QPolygonF, QPen, QPalette, QRegularExpressionValidator
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import (QApplication, QStyle, QStyleOptionSlider, QListView, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFormLayout,
                              QLabel, QLineEdit, QPushButton, QComboBox, QSpinBox, QDoubleSpinBox, QCheckBox, QTabWidget, QScrollArea,
                              QSlider, QListWidget, QListWidgetItem, QGroupBox, QFrame, QSizePolicy, QSystemTrayIcon, QMenu, QInputDialog, QProgressBar,
@@ -16,10 +16,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import i18n
 from i18n import tr, trn
-import pcfiles, tvcast, webui, ytkb, gshort, playto, airrecv, pcremote, pwfocus, netlog, pcscreen
+import tvcast, webui, ytkb, gshort, playto, airrecv, pcremote, pwfocus, netlog, pcscreen
 from entries import APP_ID, fix_autostart, install_launcher, set_autostart
 from qrcode_min import qr_matrix
 import elempatch, koditv, kodilink, kodiwidget
+from phone import Phone
+from tv import mac_of, my_ip, wake_on_lan
+from tv.webos import WebOS
 import secrets
 from concurrent.futures import Future
 
@@ -270,27 +273,6 @@ def call_ui(fn, timeout=6):
     except Exception:
         if not f.cancel() and not f.done(): raise TimeoutError(tr("The action is still running")) from None
         raise
-
-
-KEYS = {"UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACK", "HOME", "EXIT", "MENU", "RED", "GREEN", "YELLOW", "BLUE",
-        "VOLUMEUP", "VOLUMEDOWN", "MUTE", "CHANNELUP", "CHANNELDOWN", "INFO",
-        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "DASH", "ASTERISK", "LIST", "GUIDE", "CC"}
-SOUND_OUT = {"tv_speaker": tr("TV speaker"), "tv_external_speaker": tr("TV + external speaker"), "external_optical": tr("Optical output"),
-             "external_arc": "HDMI ARC / eARC", "lineout": tr("Line out"), "headphone": tr("Headphones"), "bt_soundbar": tr("Bluetooth soundbar"),
-             "soundbar": tr("LG soundbar (Wi-Fi)")}
-POWER_TXT = {"Active": tr("Turned on"), "Screen Saver": tr("Screen saver"), "Screen Off": tr("Screen turned off"), "Suspend": tr("Standby"), "Active Standby": tr("Active standby")}
-SOUND_MODE_TXT = {"standard": tr("Standard"), "news": tr("News/clear voice"), "music": tr("Music"), "cinema": "Cinema", "sports": tr("Sports"), "game": tr("Game"),
-                  "aiSoundPlus": "AI Sound Pro", "aiSound": "AI Sound"}
-FRIENDLY = {"airplay": tr("AirPlay (mirroring)"), "com.webos.app.home": tr("Home screen"), "com.webos.app.livetv": tr("Live TV"), "com.webos.app.hdmi1": "HDMI 1",
-            "com.webos.app.hdmi2": "HDMI 2", "com.webos.app.hdmi3": "HDMI 3", "com.webos.app.screensaver": tr("Screen saver")}
-
-
-def tcp_ok(host, timeout=2):
-    for port in (3001, 3000):
-        try:
-            socket.create_connection((host, port), timeout=timeout).close(); return True
-        except OSError: pass
-    return False
 
 
 def glyph_color(): return theme_info()["fg"]
@@ -666,9 +648,6 @@ class SeekSlider(QSlider):
         super().mousePressEvent(ev)
 
 
-def play_error(e): return {"ok": False, "error": str(e), "code": getattr(e, "code", "")}
-
-
 class ElementumRow(QWidget):
     """Optional improvements for the Elementum of this computer. Offered once, and always available here afterwards. `elem` in the settings
     keeps the answer: "yes", "no" or nothing while it was not asked."""
@@ -839,7 +818,7 @@ class PlayWidget(QWidget):
 
     def go_clicked(self):
         t = self.link.text().strip()
-        if t: self.run(lambda: self.win.play_action({"do": "play", "url": t}))
+        if t: self.run(lambda: self.win.phone.play_action({"do": "play", "url": t}))
 
     def pick_sub(self):
         f, _ = QFileDialog.getOpenFileName(self, tr("Choose subtitles for the next file"), str(Path.home()), tr("Subtitles (*.srt)"))
@@ -852,7 +831,7 @@ class PlayWidget(QWidget):
         sub, self.sub = self.sub, None; self.sbtn.setText(tr("Subtitles…"))
         def work():
             try: return {"ok": True, **self.win.player.start(f, local=True, sub=sub)}
-            except playto.PlayError as e: return play_error(e)
+            except playto.PlayError as e: return e.reply()
             except Exception as e: return {"ok": False, "error": tr("Unexpected failure: {error}", error=str(e)[:100])}
         self.run(work)
 
@@ -861,7 +840,7 @@ class PlayWidget(QWidget):
         if pos is not None: d["pos"] = pos
         if index is not None: d["index"] = index
         if value is not None: d["value"] = value
-        bg(lambda: ui(self.done, self.win.play_action(d)))
+        bg(lambda: ui(self.done, self.win.phone.play_action(d)))
 
     def pick_online_sub(self):
         if self._psub_busy: return
@@ -1100,20 +1079,19 @@ class TvInfoDialog(QDialog):
         super().__init__(win); self.win = win; self.setWindowTitle(tr("TV information")); v = QVBoxLayout(self)
         self.txt = QLabel(""); self.txt.setTextFormat(Qt.TextFormat.PlainText); self.txt.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse); v.addWidget(self.txt)
         f = QFormLayout(); self.out = QComboBox()
-        for k, t in SOUND_OUT.items(): self.out.addItem(t, k)
+        for k, t in win.brand.SOUND_OUT.items(): self.out.addItem(t, k)
         self.out.activated.connect(self._out); f.addRow(tr("Sound output"), self.out); v.addLayout(f)
         h = QHBoxLayout(); rb = QPushButton(tr("Refresh")); rb.clicked.connect(self.refresh); self.closebtn = QPushButton(tr("Close the app in the foreground"))
-        self.closebtn.clicked.connect(lambda: self._do({"do": "closeapp"})); h.addWidget(rb); h.addWidget(self.closebtn); v.addLayout(h)
+        self.closebtn.clicked.connect(self._close_front); h.addWidget(rb); h.addWidget(self.closebtn); v.addLayout(h)
         self.resize(420, 300)
 
-    def _do(self, d):
-        try: r = self.win.call_ui(lambda: self.win.action(d))
-        except Exception as e: r = {"ok": False, "error": str(e)}
-        if not r.get("ok"): self.win.say_toast(r.get("error") or tr("Not possible")); return False
-        return True
+    def _close_front(self):
+        if self.win.tv and not self.win.close_front(): self.win.say_toast(tr("no app to close"))
+        elif not self.win.tv: self.win.say_toast(tr("Not connected to the TV"))
 
     def _out(self, i):
-        if not self._do({"do": "soundout", "output": self.out.itemData(i)}): self.refresh()
+        self.win.ask_tv("set_sound_output", self.out.itemData(i))
+        if not self.win.tv: self.refresh()
 
     def refresh(self):
         self.txt.setText(tr("Reading from the TV…"))
@@ -1124,29 +1102,18 @@ class TvInfoDialog(QDialog):
         bg(run)
 
     def _fill(self, d):
-        self.txt.setText(info_text(d)); i = self.out.findData(d.get("sound_output")); 
+        self.txt.setText(info_text(d, self.win.brand)); i = self.out.findData(d.get("sound_output"))
         if i >= 0: self.out.setCurrentIndex(i)
 
     def showEvent(self, ev): super().showEvent(ev); self.refresh()
 
 
-def friendly_err(e):
-    """An error of the TV, such as "401 insufficient permissions", in plain language."""
-    s = str(e); l = s.lower()
-    if "401" in l or "insufficient permission" in l: return tr("The TV does not allow this to external apps.")
-    if "403" in l or "access denied" in l: return tr("The TV denied access to this function.")
-    if "404" in l or "no such service" in l: return tr("This TV does not have this function.")
-    if "500" in l or "application error" in l: return tr("The TV could not do it now (maybe the right app needs to be open).")
-    if isinstance(e, TimeoutError) or "timeout" in l: return tr("The TV did not answer.")
-    return s[:100]
-
-
-def info_text(d):
+def info_text(d, brand):
     """Readable summary of what the TV tells, as plain text."""
     p = d.get("picture") or {}
-    rows = [(tr("Model"), d.get("model")), (tr("State"), POWER_TXT.get(d.get("power"), d.get("power"))), (tr("App in the foreground"), d.get("fg")),
+    rows = [(tr("Model"), d.get("model")), (tr("State"), brand.POWER.get(d.get("power"), d.get("power"))), (tr("App in the foreground"), d.get("fg")),
             (tr("Volume"), (tr("{n} (muted)", n=d["volume"]) if d.get("mute") else str(d["volume"])) if d.get("volume") is not None else None),
-            (tr("Sound mode"), SOUND_MODE_TXT.get(d.get("sound_mode"), d.get("sound_mode"))), (tr("Audio/video sync"), d.get("av_sync")),
+            (tr("Sound mode"), brand.SOUND_MODE.get(d.get("sound_mode"), d.get("sound_mode"))), (tr("Audio/video sync"), d.get("av_sync")),
             (tr("Brightness / contrast / color"), " / ".join(str(p.get(k)) for k in ("brightness", "contrast", "color")) if p else None),
             (tr("Backlight"), p.get("backlight")), (tr("Energy saving"), p.get("energySaving")), (tr("Country"), d.get("country")), (tr("Time zone"), d.get("tz"))]
     return "\n".join(f"{k}: {v}" for k, v in rows if v not in (None, "")) + "\n\n" + tr("(The TV does not allow external apps to change the picture or the sound mode.)")
@@ -1190,22 +1157,24 @@ class AppearanceDialog(QDialog):
 
 
 class Win(QMainWindow):
+    brand = WebOS          # the class of the TV, the only place that chooses it
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("TV Cast"); self._glyphs = []
         scr = QGuiApplication.primaryScreen(); avail = scr.availableGeometry().height() if scr else 768
         self.resize(600, max(420, min(680, avail - 44))); self.setMinimumHeight(420)  # never taller than the screen, with room for the title bar and the panel
         self.tv = None; self.cast = None; self._lock = False; self.inputs = []; self.tray = None
-        self.err_seq = 0; self.err_msg = ""; self._cap_lock = threading.Lock(); self._cap = None; self._info_lock = threading.Lock(); self._info = None; self.scrdlg = None; self.infodlg = None
+        self.err_seq = 0; self.err_msg = ""; self.scrdlg = None; self.infodlg = None
         self.fav = []; self.recent = []; self._raw_apps = []; self.gsc_seeded = False
         self.fg = None; self.fg_seen = False; self.launch = {}; self.apps_order = []; self._icons = {}; self._icon_ver = {}; self.kb = {"focus": False, "type": ""}
         self._probe_n = 0; self._cast_live = False; self.cast_stopping = False; self.web = None
         self._recon = None; self._tv_power = None; self._tv_left = None; self._netlog = None
         self.onpower = ""; self.onpower_label = ""; self._tv_was_off = False; self._down_since = self._down_last = 0.0
-        self.files_pref = False; self.files = pcfiles.Files(play=self._play_file)
-        self.pc_pref = False; self.pc_key = ""; self.pc = pcremote.PcControl(lambda: ui(self._pc_changed)); self.pwatch = pwfocus.PasswordWatch(); self.pw_pref = self.a11y_mine = False; self.pcgate = pcremote.PairGate(); self.pcask = None
+        self.files_pref = False; self.phone = Phone(self)
+        self.pc_pref = False; self.pc = pcremote.PcControl(lambda: ui(self._pc_changed)); self.pwatch = pwfocus.PasswordWatch(); self.pw_pref = self.a11y_mine = False; self.pcask = None
         self._port = (0.0, None); self._scr_lock = threading.Lock(); self._desk = False; self._desk_t = 0.0; self._media_app = ""; self._desk_prev = str(tvcast.load_cfg().get("pc_prim") or "")
-        self.pc.tv_out = lambda: (self.tv_port() or ("", 0))[0]; self.pc.tv_on = lambda: bool(self.tv) and self.on_pc_screen(); self.pc_favs = None; self._pc_icons = {}
+        self.pc.tv_out = lambda: (self.tv_port() or ("", 0))[0]; self.pc.tv_on = lambda: bool(self.tv) and self.on_pc_screen(); self.pc_favs = None
         self.state = "idle"; self._busy = False; self._auto = True; self._retry_n = 0; self._quitting = False
         self._retry = QTimer(self); self._retry.setSingleShot(True); self._retry.timeout.connect(lambda: self.start_connect(False))
         self._voltimer = QTimer(self); self._voltimer.setSingleShot(True); self._voltimer.timeout.connect(self._send_vol)
@@ -1216,7 +1185,6 @@ class Win(QMainWindow):
         self.ytin = YTInput(self)
         def screens(*_): self._port = (0.0, None); self._web_changed(); self.refresh_tray()          # HDMI cable plugged in or removed
         QGuiApplication.instance().screenAdded.connect(screens); QGuiApplication.instance().screenRemoved.connect(screens)
-        self._pwa_icons = {}
         self.https_pref = bool(g.get("https", False))  # the link and QR code of the phone use HTTPS, which the gyroscope needs
 
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -1405,9 +1373,9 @@ class Win(QMainWindow):
         top.addWidget(b, 1); top.addWidget(self.thumb); v.addLayout(top)
 
         b = QGroupBox(tr("Power and screen")); h = QHBoxLayout(b)
-        for lbl, fn in ((tr("Turn on"), self.wol), (tr("Turn screen off"), lambda: self.call("com.webos.service.tvpower/power/turnOffScreen")),
-                        (tr("Turn screen on"), lambda: self.call("com.webos.service.tvpower/power/turnOnScreen")),
-                        (tr("Turn off"), lambda: self.call("system/turnOff"))):
+        for lbl, fn in ((tr("Turn on"), self.wol), (tr("Turn screen off"), lambda: self.ask_tv("screen", False)),
+                        (tr("Turn screen on"), lambda: self.ask_tv("screen", True)),
+                        (tr("Turn off"), lambda: self.ask_tv("turn_off"))):
             x = QPushButton(lbl); x.clicked.connect(lambda _c=False, fn=fn: fn()); h.addWidget(x)
         for lbl, fn, tip in ((tr("See the TV…"), self.open_screen, tr("TV screenshot and live view")),
                              (tr("Information…"), self.open_info, tr("TV data, sound output and closing the app in the foreground"))):
@@ -1434,19 +1402,18 @@ class Win(QMainWindow):
         for c in (0, 1, 2, 4, 5): grid.setColumnStretch(c, 1)
         l.addLayout(grid)
         h = QHBoxLayout(); h.setSpacing(6)
-        for uri, kind in (("media.controls/rewind", "rewind"), ("media.controls/play", "play"), ("media.controls/pause", "pause"),
-                          ("media.controls/stop", "stop"), ("media.controls/fastForward", "forward")):
+        for cmd, kind in (("rewind", "rewind"), ("play", "play"), ("pause", "pause"), ("stop", "stop"), ("fastForward", "forward")):
             x = QPushButton(); x.setMinimumHeight(30); self._glyph(x, kind)
-            x.clicked.connect(lambda _c=False, u=uri: self.call(u)); h.addWidget(x)
+            x.clicked.connect(lambda _c=False, c=cmd: self.ask_tv("media", c)); h.addWidget(x)
         for n, c in (("RED", "#e01b24"), ("GREEN", "#2ec27e"), ("YELLOW", "#f5c211"), ("BLUE", "#3584e4")):
             x = QPushButton(); x.setObjectName("color"); x.setStyleSheet(f"background:{c}"); x.clicked.connect(lambda _c=False, k=n: self.key(k)); h.addWidget(x)
         l.addLayout(h); v.addWidget(b)
 
         b = QGroupBox(tr("Send to the TV")); h = QHBoxLayout(b)
         self.msg = QLineEdit(); self.msg.setPlaceholderText(tr("Message on the screen")); self.msg.returnPressed.connect(
-            lambda: self.call("system.notifications/createToast", {"message": self.msg.text()}))
+            lambda: self.ask_tv("toast", self.msg.text()))
         self.url = QLineEdit(); self.url.setPlaceholderText(tr("Open URL on the TV")); self.url.returnPressed.connect(
-            lambda: self.call("system.launcher/open", {"target": self.url.text()}))
+            lambda: self.ask_tv("open_url", self.url.text()))
         self.kbbtn = QPushButton(tr("Keyboard…")); self.kbbtn.setToolTip(tr("Opens the Keyboard and mouse tab: write in the TV text field with the PC keyboard")); self.kbbtn.clicked.connect(self.open_keyboard)
         self.mousebtn = QPushButton(tr("Mouse…")); self.mousebtn.setToolTip(tr("Opens the Keyboard and mouse tab: control the TV cursor with the PC mouse/touchpad")); self.mousebtn.clicked.connect(self.open_mouse)
         h.addWidget(self.msg, 1); h.addWidget(self.url, 1); h.addWidget(self.kbbtn); h.addWidget(self.mousebtn); v.addWidget(b); v.addStretch(1)
@@ -1471,7 +1438,7 @@ class Win(QMainWindow):
         if i: self._launch(i)
 
     def _launch(self, i):
-        self.call("system.launcher/launch", {"id": i})
+        self.ask_tv("launch", i)
         self.recent = [i] + [x for x in self.recent if x != i][:7]; self._apps_resort()
 
     def _fav_toggle(self, i):
@@ -1519,12 +1486,12 @@ class Win(QMainWindow):
             qm = m.addMenu(tr("Quick controls")); t["qm"] = []
             for lbl, fn in (("Volume +", lambda: self.key("VOLUMEUP")), ("Volume −", lambda: self.key("VOLUMEDOWN")), (tr("Mute / sound"), lambda: self.key("MUTE")),
                             (tr("TV home"), lambda: self.key("HOME")), (tr("Back"), lambda: self.key("BACK")),
-                            (tr("Turn off the TV screen"), lambda: self.call("com.webos.service.tvpower/power/turnOffScreen")),
-                            (tr("Turn on the TV screen"), lambda: self.call("com.webos.service.tvpower/power/turnOnScreen")),
+                            (tr("Turn off the TV screen"), lambda: self.ask_tv("screen", False)),
+                            (tr("Turn on the TV screen"), lambda: self.ask_tv("screen", True)),
                             (tr("See the TV…"), self.open_screen), (tr("TV information…"), self.open_info)):
                 a = qm.addAction(lbl); a.triggered.connect(lambda _c=False, fn=fn: fn()); t["qm"].append(a)
             qm.addSeparator(); t["wol"] = qm.addAction(tr("Turn on the TV (Wake-on-LAN)")); t["wol"].triggered.connect(self.wol)
-            t["off"] = qm.addAction(tr("Turn off the TV")); t["off"].triggered.connect(lambda: self.call("system/turnOff"))
+            t["off"] = qm.addAction(tr("Turn off the TV")); t["off"].triggered.connect(lambda: self.ask_tv("turn_off"))
             t["kb"] = m.addAction(tr("TV keyboard…")); t["kb"].triggered.connect(self.open_keyboard)
             t["ms"] = m.addAction(tr("TV mouse…")); t["ms"].triggered.connect(self.open_mouse)
             if koditv.available(): t["kodi"] = m.addAction(tr("Open Kodi")); t["kodi"].triggered.connect(lambda: self.show_kodi(True))
@@ -1577,17 +1544,17 @@ class Win(QMainWindow):
 
     def _connect_flow2(self, ip, manual, gen, quiet):
         saved = tvcast.load_cfg().get("ip", "")
-        found = next((h for h in dict.fromkeys(x for x in (ip, saved) if x) if tcp_ok(h, 2 if manual else 1)), None)
+        found = next((h for h in dict.fromkeys(x for x in (ip, saved) if x) if self.brand.reachable(h, 2 if manual else 1)), None)
         if not found and (manual or not quiet or self._probe_n % 8 == 0):  # automatic attempts run the SSDP search only now and then
             if not quiet: ui(self._step, gen, tr("Looking for the TV on the network…"))
             for _ in range(2 if manual else 1):
-                found = tvcast.find_tv(3 if manual else 2)
+                found = self.brand.find(3 if manual else 2)
                 if found: break
         if not found:
             self._probe_n += 1
             return ui(self._failed, gen, tr("TV not found on the network"), manual)
         if not quiet: ui(self._step, gen, tr("Connecting to {ip}… (accept on the TV, if asked)", ip=found))
-        tv = tvcast.TV(found); tv.on_close = lambda: ui(self._lost, tv)  # before connect, to not miss an immediate drop
+        tv = self.brand(found, tvcast.load_cfg, tvcast.save_cfg); tv.on_close = lambda: ui(self._lost, tv)  # before connect, to not miss an immediate drop
         try: tv.connect()
         except Exception as e: return ui(self._failed, gen, tr("Could not connect to {ip}: {error}", ip=found, error=e), manual)
         ui(self._connected, gen, tv, found)
@@ -1613,18 +1580,15 @@ class Win(QMainWindow):
         self.fg = None; self.fg_seen = False; self._probe_n = 0; self._tv_power = None
         if getattr(self, "_lost_t", None) and self._lost_t.isActive(): self._lost_t.stop()  # it came back fast, so no warning
         else: self.notify(tr("TV connected"), ip)
-        tv.call("com.webos.applicationManager/getForegroundAppInfo", None, lambda p, e: ui(self._fg_cb, p, e), sub=True)
         self._down_since = self._down_last = 0.0
-        tv.call("com.webos.service.tvpower/power/getPowerState", None, lambda p, e: ui(self._power_cb, tv, p, e), sub=True)
-        tv.call("com.webos.service.ime/registerRemoteKeyboard", None, lambda p, e: ui(self._kb_cb, tv, p, e), sub=True)
         def keep():  # outside the interface thread
-            tvcast.save_cfg(ip=ip); m = tvcast.mac_of(ip)
+            tvcast.save_cfg(ip=ip); m = mac_of(ip)
             if m: tvcast.save_cfg(mac=m)
         bg(keep)
+        to = lambda fn: lambda *a: ui(lambda: fn(*a) if tv is self.tv else None)       # a notice of a connection that ended is late
         try:
-            tv.call("audio/getVolume", None, lambda p, e: ui(self._vol_cb, p, e), sub=True)
-            tv.call("tv/getExternalInputList", None, lambda p, e: ui(self._inputs_cb, p, e))
-            tv.call("com.webos.applicationManager/listLaunchPoints", None, lambda p, e: ui(self._apps_cb, p, e))
+            tv.watch_app(to(self._on_app)); tv.watch_power(to(self._on_power)); tv.watch_keyboard(to(self._on_keyboard)); tv.watch_volume(to(self._on_volume))
+            tv.inputs(to(self._on_inputs)); tv.apps(to(self._on_apps))
         except OSError: self._lost(tv)
 
     def _lost(self, tv):
@@ -1674,31 +1638,29 @@ class Win(QMainWindow):
 
     def _note_tv_down(self):
         """TV out of reach for 30 s with the computer on the network: it is probably off, without having told us."""
-        try: tvcast.my_ip(self.ip.text().strip() or "192.168.0.1")
+        try: my_ip(self.ip.text().strip() or "192.168.0.1")
         except OSError: self._down_since = 0.0; return          # the problem is the network of the computer
         now = time.time()
         if not self._down_since or now - self._down_last > 60: self._down_since = now    # long gap: the computer was asleep
         self._down_last = now
         if now - self._down_since >= 30: self._tv_was_off = True
 
-    def _power_cb(self, tv, p, e):
-        if tv is not self.tv or e or not p: return
-        state, going = p.get("state"), str(p.get("processing") or "")
+    def _on_power(self, state, leaving):
         self._tv_power = state
-        if state in ("Active Standby", "Suspend", "Power Off") or any(x in going for x in ("Power Off", "Active Standby", "Suspend")):
+        if leaving:
             self._tv_was_off = True
             if self._desk: bg(self._desk_off)
-        elif state == "Active" and self._tv_was_off:
-            self._tv_was_off = False
+        elif state == "on" and self._tv_was_off:
+            self._tv_was_off = False; tv = self.tv
             if self.onpower: QTimer.singleShot(5000, lambda: self._apply_onpower(tv))   # waits for the TV to finish opening what was there before
 
     def _apply_onpower(self, tv):
         if tv is not self.tv or self._tv_was_off or not self.onpower: return
         kind, _, target = self.onpower.partition(":")
         self.notify(tr("TV turned on"), tr("Switching to {name}", name=self.onpower_text().split(": ", 1)[-1]))
-        if kind == "input": self.call("tv/switchInput", {"inputId": target})
-        elif kind == "app": self.call("system.launcher/launch", {"id": target})
-        elif kind == "mirror" and not self.casting(): self.action({"do": "mirror", "on": True})
+        if kind == "input": self.ask_tv("set_input", target)
+        elif kind == "app": self.ask_tv("launch", target)
+        elif kind == "mirror": self.mirror(True)
 
     # ================= notifications =================
     def notify(self, title, body=""):
@@ -1712,12 +1674,12 @@ class Win(QMainWindow):
         return p
 
     def on_pc_screen(self):
-        p = self.tv_port(); return bool(p and self.fg and self.fg["id"] == f"com.webos.app.hdmi{p[1]}")
+        p = self.tv_port(); return bool(p and self.fg and self.brand.port_of(self.fg["id"]) == p[1])
 
     def screen_state(self):
         """For the interfaces: whether the cable is connected, whether the TV shows the computer, and what comes back when switching to the media."""
         a = self._media_app
-        return {"pc": bool(self.tv_port()), "on": bool(self.tv) and self.on_pc_screen(), "back": self.app_title(a) if a and a != playto.Player.BROWSER else ""}
+        return {"pc": bool(self.tv_port()), "on": bool(self.tv) and self.on_pc_screen(), "back": self.app_title(a) if a and self.brand.kind(a) != "browser" else ""}
 
     def screen_action(self, show):
         """Switches what the TV shows: "pc" is this computer over HDMI and "media" is what was there before. Blocks for 1 to 3 s, so keep it outside the interface thread."""
@@ -1730,18 +1692,18 @@ class Win(QMainWindow):
                 if self.player.back(): return {"ok": True}
                 a = self._media_app
                 if not a or a not in self.launch: return {"ok": False, "error": tr("Nothing to go back to. Choose an app, a video or Kodi")}
-                p, e = tv.call_sync("system.launcher/launch", {"id": a}); return {"ok": not e, "error": str(e or "")}
+                _, e = tv.sync(tv.launch, a); return {"ok": not e, "error": str(e or "")}
             port = self.tv_port()
             if not port: return {"ok": False, "error": tr("Connect the computer to the TV with the HDMI cable")}
             if not pcscreen.enabled(port[0]): return {"ok": False, "error": tr("The TV screen is turned off in the display settings of the computer")}
             if not self.on_pc_screen():
                 fg = self.fg["id"] if self.fg else ""
-                if fg and fg not in ("com.webos.app.home", "com.webos.app.screensaver") and not fg.startswith("com.webos.app.hdmi"): self._media_app = fg
+                if fg and tv.kind(fg) not in ("home", "hdmi"): self._media_app = fg
                 self.player.park()
-                p, e = tv.call_sync("tv/switchInput", {"inputId": f"HDMI_{port[1]}"})
+                _, e = tv.sync(tv.set_input, tv.input_of(port[1]))
                 if e: self.player.unpark(); return {"ok": False, "error": tr("The TV did not switch inputs: {error}", error=e)}
             self._desk_on(port[0]); return {"ok": True}
-        except playto.PlayError as e: return play_error(e)
+        except playto.PlayError as e: return e.reply()
         finally: self._scr_lock.release()
 
     def _desk_on(self, out):
@@ -1780,25 +1742,30 @@ class Win(QMainWindow):
             if not r["ok"]: ui(self.say_toast, r["error"])
         bg(work)
 
-    def app_title(self, aid): return self.launch.get(aid) or FRIENDLY.get(aid) or aid
+    def app_title(self, aid): return self.launch.get(aid) or self.brand.APPS.get(aid) or aid
 
-    def _fg_cb(self, p, e):
-        aid = (p or {}).get("appId") if not e else None
-        if not aid or (self.fg and self.fg["id"] == aid): return
-        first = not self.fg_seen; self.fg_seen = True
-        if self.fg and self.fg["id"] == "airplay": self._tv_left = time.monotonic()   # just left AirPlay
-        self.fg = {"id": aid, "title": self.app_title(aid)}; self.player.tv_app(aid); self._web_changed(); self._upd_status(); self.refresh_tray()
+    def _on_app(self, aid):
+        if self.fg and self.fg["id"] == aid: return
+        first = not self.fg_seen; self.fg_seen = True; kind = self.brand.kind(aid)
+        if self.fg and self.brand.kind(self.fg["id"]) == "airplay": self._tv_left = time.monotonic()   # just left AirPlay
+        self.fg = {"id": aid, "title": self.app_title(aid)}; self.player.tv_app(kind); self._web_changed(); self._upd_status(); self.refresh_tray()
         if self._desk or self._desk_prev: QTimer.singleShot(1600, self._desk_check)
         if self.on_pc_screen() and not self._desk: bg(self._desk_enter)
         if getattr(self, "kbdlg", None): self.kbdlg.refresh()
         if not first: self.notify(tr("On the TV: {name}", name=self.fg['title']), tr("The app in the foreground changed"))
 
-    def call(self, uri, payload=None):
+    def ask_tv(self, request, *args):
+        """One of the requests of the class TV, by name. An error shows up here and on the phone."""
         if not self.tv: return self.say_toast(tr("Not connected to the TV"))
-        def cb(p, e):
+        def cb(_, e):
             if e: ui(self._tv_err, e)
-        try: self.tv.call(uri, payload, cb)
+        try: getattr(self.tv, request)(*args, cb=cb)
         except OSError: ui(self._lost, self.tv)
+
+    def close_front(self):
+        """Closes the app on the screen. False if there is none to close."""
+        if not self.fg or self.brand.kind(self.fg["id"]) == "home": return False
+        self.ask_tv("close_app", self.fg["id"]); return True
 
     def _hold_start(self, b, name):
         self.key(name)
@@ -1818,7 +1785,7 @@ class Win(QMainWindow):
 
     def _tv_err(self, e, ours=False):
         """Shows an error here and on the phone, through the state sent to the page. `ours` marks a text of the app, shown as it is."""
-        self.err_seq += 1; self.err_msg = str(e) if ours else friendly_err(e); self.say_toast(self.err_msg); self._web_changed()
+        self.err_seq += 1; self.err_msg = str(e) if ours else self.brand.explain(e); self.say_toast(self.err_msg); self._web_changed()
 
     def _thumb_tick(self):
         """Thumbnail of the TV in the Remote tab: only while the tab and the window are visible, and never while typing on YouTube."""
@@ -1858,38 +1825,30 @@ class Win(QMainWindow):
         if time.time() - getattr(self, "_key_err_t", 0) > 2:     # holding a key with the TV unreachable does not become a flood of warnings
             self._key_err_t = time.time(); self._tv_err(tr("The key did not reach the TV: {error}", error=str(e)[:80]), True)
 
-    # ================= TV callbacks =================
-    def _kb_cb(self, tv, p, e):
-        """Notices of the TV keyboard: whether a text field has the focus. The phone page highlights the keyboard."""
-        if tv is not self.tv or not p: return
-        w = p.get("currentWidget")
-        if w is None and "currentWidget" not in p: return
-        kb = {"focus": bool((w or {}).get("focus")), "type": str((w or {}).get("contentType") or "")}
+    # ================= notices of the TV =================
+    def _on_keyboard(self, focus, kind):
+        """Whether a text field has the focus. The phone page highlights the keyboard."""
+        kb = {"focus": focus, "type": kind}
         if kb != self.kb:
             was = self.kb.get("focus"); self.kb = kb; self._web_changed()
             if getattr(self, "kbdlg", None): self.kbdlg.refresh(was)
 
-    def _vol_cb(self, p, e):
-        if e or not p: return
-        v = p.get("volumeStatus", p)
-        vol = v.get("volume", p.get("volume")); mute = v.get("muteStatus", v.get("mute", p.get("muted")))
+    def _on_volume(self, volume, mute):
         self._lock = True
-        if vol is not None: self.vol.setValue(int(vol)); self.vol_l.setText(str(int(vol)))
-        if mute is not None: self.mute.setChecked(bool(mute))
+        if volume is not None: self.vol.setValue(volume); self.vol_l.setText(str(volume))
+        if mute is not None: self.mute.setChecked(mute)
         self._lock = False; self._web_changed(); self._upd_status()
 
-    def _inputs_cb(self, p, e):
-        if e or not p: return
-        self.inputs = p.get("devices", []); self._lock = True
-        self.inp.clear(); self.inp.addItems([d.get("label") or d.get("id") for d in self.inputs]); self._lock = False; self.fill_onpower(); self._web_changed()
+    def _on_inputs(self, inputs):
+        self.inputs = inputs; self._lock = True
+        self.inp.clear(); self.inp.addItems([d["label"] for d in inputs]); self._lock = False; self.fill_onpower(); self._web_changed()
 
-    def _apps_cb(self, p, e):
-        if e or not p: return
-        self._raw_apps = [a for a in p.get("launchPoints", []) if isinstance(a, dict) and isinstance(a.get("id"), str)]
+    def _on_apps(self, apps):
+        self._raw_apps = apps
         todo = self._build_apps(fetch=True)
         if self.fg: self.fg["title"] = self.app_title(self.fg["id"])
         self.fill_onpower(); self._web_changed()
-        if self.tv and todo: bg(self._fetch_icons, self.tv.ip, todo)
+        if todo: bg(self._fetch_icons, self.tv, todo)
 
     def _build_apps(self, fetch=False):
         """Builds the list with favorites, recent ones and the rest, reusing the icons already downloaded. Returns what is left to download."""
@@ -1897,35 +1856,24 @@ class Win(QMainWindow):
         ph = QIcon.fromTheme("applications-other")
         ids = {a["id"] for a in self._raw_apps}
         self.fav = [x for x in self.fav if x in ids or not ids]; self.recent = [x for x in self.recent if x in ids or not ids]
-        for a in sorted(self._raw_apps, key=lambda x: (self._app_rank(x["id"]), x.get("title", "").lower())):
-            i = a["id"]; t = a.get("title", i)
+        for a in sorted(self._raw_apps, key=lambda x: (self._app_rank(x["id"]), x["title"].lower())):
+            i, t = a["id"], a["title"]
             self.launch[i] = t; self.apps_order.append(i)
             it = QListWidgetItem(ph, ("★ " if i in self.fav else "") + t); self.apps_list.addItem(it)
             it.setData(Qt.ItemDataRole.UserRole, i); it.setToolTip(t + "\n" + (tr("Favorite") if i in self.fav else tr("Right click: add to favorites")))
             it.setSizeHint(QSize(168, 60)); self._app_items[i] = it
             if i in self._icons and os.path.exists(self._icons[i]): it.setIcon(QIcon(self._icons[i]))
-            elif fetch:
-                url = a.get("largeIcon") or a.get("icon")
-                if url: todo.append((i, url))
+            elif fetch and a["icon"]: todo.append((i, a["icon"]))
         self.app_filter.textChanged.emit(self.app_filter.text()); self._web_changed()
         return todo
 
-    def _fetch_icons(self, host, todo):
-        """Downloads the icons from the TV itself, over self-signed HTTPS, into the cache. Accepts only URLs with the IP of the TV."""
-        import ssl, urllib.request, urllib.parse, hashlib
-        ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+    def _fetch_icons(self, tv, todo):
+        """Downloads the icons from the TV into the cache."""
         d = CACHE / "icons"; d.mkdir(parents=True, exist_ok=True)
         for app_id, url in todo:
             try:
-                u = urllib.parse.urlparse(url)
-                if u.scheme not in ("http", "https") or u.hostname != host: continue
                 f = d / (hashlib.sha1(url.encode()).hexdigest() + ".png")
-                if not f.exists() or f.stat().st_size == 0:
-                    class NoRedirect(urllib.request.HTTPRedirectHandler):
-                        def redirect_request(self, *a, **k): return None
-                    op = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx), NoRedirect)
-                    data = op.open(url, timeout=6).read(2_000_000)
-                    f.write_bytes(data)
+                if not f.exists() or f.stat().st_size == 0: f.write_bytes(tv.icon(url))
                 ui(self._set_icon, app_id, str(f))
             except Exception: pass
 
@@ -1941,19 +1889,23 @@ class Win(QMainWindow):
         self.vol_l.setText(str(val))
         if not self._lock: self._voltimer.start(120)
 
-    def _send_vol(self): self.call("audio/setVolume", {"volume": int(self.vol.value())}); self._web_changed()
+    def _send_vol(self): self.ask_tv("set_volume", self.vol.value()); self._web_changed()
+
+    def set_volume(self, volume): self._lock = True; self.vol.setValue(volume); self._lock = False; self.ask_tv("set_volume", volume)
+
+    def set_mute(self, on): self._lock = True; self.mute.setChecked(on); self._lock = False; self.ask_tv("set_mute", on)
 
     def on_mute(self, on):
-        if not self._lock: self.call("audio/setMute", {"mute": on})
+        if not self._lock: self.ask_tv("set_mute", on)
 
     def on_input(self, i):
-        if not self._lock and 0 <= i < len(self.inputs): self.call("tv/switchInput", {"inputId": self.inputs[i]["id"]})
+        if not self._lock and 0 <= i < len(self.inputs): self.ask_tv("set_input", self.inputs[i]["id"])
 
     def wol(self):
-        m = tvcast.load_cfg().get("mac") or tvcast.mac_of(self.ip.text().strip())
+        m = tvcast.load_cfg().get("mac") or mac_of(self.ip.text().strip())
         if not m: return self.say_toast(tr("The MAC of the TV is unknown (connect once with it turned on)"))
         try:
-            for _ in range(3): tvcast.wake_on_lan(m)
+            for _ in range(3): wake_on_lan(m)
             err = ""; self.say_toast(tr("Wake-on-LAN sent to {mac}", mac=m))
         except OSError: err = tr("No network right now"); self.say_toast(err)
         self._auto = True; self._retry_n = 0
@@ -2120,7 +2072,7 @@ class Win(QMainWindow):
         """While mirroring over AirPlay, the TV sometimes leaves it and the sender goes on as if nothing had happened."""
         if not self.cast: return self._tvwatch.stop()
         if not self._cast_live or self.cast_stopping or not self.tv or not self.fg: return
-        if self.fg["id"] == "airplay": self._tv_airplay, self._tv_misses = True, 0; return
+        if self.brand.kind(self.fg["id"]) == "airplay": self._tv_airplay, self._tv_misses = True, 0; return
         if not self._tv_airplay: return
         self._tv_misses += 1
         if self._tv_misses >= 3:   # about 6 s out of AirPlay
@@ -2161,9 +2113,9 @@ class Win(QMainWindow):
         if now < r["next"]: return
         # Leaving AirPlay on the TV causes the same failure, but the app changes together with the stop, not seconds later.
         if self._tv_left and r["stall"] and self._tv_left <= r["stall"] + 3: return self._recon_end(tr("The TV left AirPlay: the cast has ended."))
-        if self._tv_was_off or (self.tv and self._tv_power in ("Active Standby", "Suspend", "Power Off")): return self._recon_end(tr("The TV was turned off: the cast has ended."))
+        if self._tv_was_off or (self.tv and self._tv_power == "off"): return self._recon_end(tr("The TV was turned off: the cast has ended."))
         fg = self.fg["id"] if self.tv and self.fg else None
-        if fg and fg != "airplay":
+        if fg and self.brand.kind(fg) != "airplay":
             if r["fg"] and fg != r["fg"]: return self._recon_end(tr("The TV is in use: the cast has ended."))   # someone opened another app
             r["fg"] = fg
         if now > r["until"]: return self._recon_end(tr("Could not reconnect to the TV."))
@@ -2204,21 +2156,22 @@ class Win(QMainWindow):
         if on and not self.web:
             cfg = tvcast.load_cfg(); tok = cfg.get("web_token") or secrets.token_urlsafe(18)
             if tok != cfg.get("web_token"): tvcast.save_cfg(web_token=tok)
-            self.pc_key = cfg.get("pc_key") or self._new_pc_key()   # before the server, so it is already in the QR code
+            self.phone.pc_key = cfg.get("pc_key") or ""   # before the server, so it is already in the QR code
+            if not self.phone.pc_key: self.phone.new_key()
             try:
                 self._cert_ips = self._net_ips(); tls = webui.ensure_cert(self._cert_ips, self._cert_names())
-                self.web = webui.WebUI(self, tok, int(cfg.get("web_port", 8780)), tls); self.web.start()
+                self.web = webui.WebUI(self.phone, tok, int(cfg.get("web_port", 8780)), tls); self.web.start()
             except OSError as e:
                 self.web = None; self.webon.blockSignals(True); self.webon.setChecked(False); self.webon.blockSignals(False)
                 self.say_toast(tr("Web interface unavailable: {error}", error=e))
         elif not on and self.web: self.web.stop(); self.web = None
         self.apply_pc(); self.refresh_tray()
 
-    def _my_ip(self):
-        try: return tvcast.my_ip(self.ip.text().strip() or tvcast.load_cfg().get("ip") or "192.168.0.1")
+    def my_ip(self):
+        try: return my_ip(self.ip.text().strip() or tvcast.load_cfg().get("ip") or "192.168.0.1")
         except OSError: return "127.0.0.1"
 
-    def _net_ips(self): return sorted({self._my_ip(), *(x["ip"] for x in self.pc_net())} - {"127.0.0.1"})
+    def _net_ips(self): return sorted({self.my_ip(), *(x["ip"] for x in self.phone.net())} - {"127.0.0.1"})
 
     @staticmethod
     def _cert_names(): n = socket.gethostname(); return [n] + ([n + ".local"] if "." not in n else [])
@@ -2237,22 +2190,22 @@ class Win(QMainWindow):
         if not self.web: return ""
         if secure is None: secure = self.https_pref or self.pc_pref or self.files_pref     # the computer control exists only over HTTPS
         if secure and self.web.sport:  # without HTTPS it falls back to HTTP, and the preference is kept
-            pk = f"&pk={self.pc_key}" if self.pc_key else ""     # always in the QR code: reading it once is enough, even with the control off
-            return f"https://{self._my_ip()}:{self.web.sport}/?t={self.web.token}{pk}"
-        return f"http://{self._my_ip()}:{self.web.port}/?t={self.web.token}"
+            pk = f"&pk={self.phone.pc_key}" if self.phone.pc_key else ""     # always in the QR code: reading it once is enough, even with the control off
+            return f"https://{self.my_ip()}:{self.web.sport}/?t={self.web.token}{pk}"
+        return f"http://{self.my_ip()}:{self.web.port}/?t={self.web.token}"
 
     # ================= play on the TV: video, audio and images played by the TV itself =================
     def _play_init(self):
-        def tvcall(uri, payload, cb=None):
+        def connected():
             tv = self.tv
             if not tv: raise playto.PlayError(tr("Not connected to the TV"))
-            tv.call(uri, payload, cb)
+            return tv
         try:
             cfg = tvcast.load_cfg(); sc = int(cfg.get("sub_scale", 100)) / 100.0
             sd = float(cfg.get("sub_delay", 0)); sp = float(cfg.get("sub_pos", 0)); pm = cfg.get("play_mode", "auto")
         except (TypeError, ValueError):
             sc, sd, sp, pm = 1.0, 0.0, 0.0, "auto"
-        self.player = playto.Player(lambda: self.tv.ip if self.tv else None, lambda: tvcast.my_ip(self.tv.ip) if self.tv else "", tvcall,
+        self.player = playto.Player(lambda: self.tv.ip if self.tv else None, lambda: my_ip(self.tv.ip) if self.tv else "", connected,
                                     lambda: ui(self._play_changed), tvkey=lambda k: self.tv and self.tv.button(k), sub_scale=sc, sub_delay=sd, sub_pos=sp, play_mode=pm); self.player.set_down(tv=tvcast.load_cfg().get("down_tv") is True)
         self.player.sub_media = str(tvcast.load_cfg().get("sub_media") or "")
         self.player.on_media = lambda: ui(lambda: tvcast.save_cfg(sub_media=self.player.sub_media, sub_delay=self.player.sub_delay))
@@ -2267,18 +2220,12 @@ class Win(QMainWindow):
         p = self.tv_port()
         for w in (0, 3) if p else (): time.sleep(w); koditv.to_notebook(p[0])
 
-    def kodi_nav(self): return self.klink.nav if self.klink else None
-
     def show_kodi(self, start=False):
         """Kodi tab of the app. With `start` it also opens Kodi if it is closed."""
         if hasattr(self, "koditab"): self.show_front(); self.tabs.setCurrentWidget(self.koditab)
         if start:
-            r = self.kodi_action({"cmd": "launch"})
+            r = self.phone.kodi_action({"cmd": "launch"})
             if not r["ok"]: self.say_toast(r["error"])
-
-    def kodi_action(self, d):
-        nav = self.kodi_nav()
-        return nav.command(d) if nav else {"ok": False, "error": tr("The Kodi channel did not open: restart TV Cast")}
 
     @staticmethod
     def kodi_image(path, h):
@@ -2288,20 +2235,10 @@ class Win(QMainWindow):
         if s.isValid() and s.height() > h: r.setScaledSize(QSize(max(1, min(h * 3, s.width() * h // s.height())), h))
         im = r.read(); return None if im.isNull() else kodi_tile(im)
 
-    def kodi_art(self, key):
-        """Cover as JPEG or icon as PNG of an item that Kodi listed, or None. Only what was read as an image leaves here."""
-        nav = self.kodi_nav(); p = nav.art(key) if nav else ""; im = self.kodi_image(p, 420) if p else None
-        if im is None: return None
-        from PyQt6.QtCore import QBuffer, QByteArray, QIODevice
-        if im.hasAlphaChannel():      # icon: the transparent background lets the page theme show
-            ba = QByteArray(); buf = QBuffer(ba); buf.open(QIODevice.OpenModeFlag.WriteOnly); im.scaledToHeight(min(im.height(), 192), Qt.TransformationMode.SmoothTransformation).save(buf, "PNG"); return bytes(ba)
-        flat = QImage(im.size(), QImage.Format.Format_RGB32); flat.fill(QColor("#20232c")); q = QPainter(flat); q.drawImage(0, 0, im); q.end()
-        ba = QByteArray(); buf = QBuffer(ba); buf.open(QIODevice.OpenModeFlag.WriteOnly); flat.save(buf, "JPEG", 82); return bytes(ba)
-
     def _kodi_ready(self):
         """Empty if Kodi can send a video now, otherwise the reason. Called outside the interface thread."""
         if not self.tv: return tr("The TV is not connected to TV Cast")
-        if self._tv_power in ("Active Standby", "Suspend", "Power Off"): return tr("The TV is off")
+        if self._tv_power == "off": return tr("The TV is off")
         if self.casting(): return tr("The screen is being cast to the TV")
         return ""
 
@@ -2324,50 +2261,6 @@ class Win(QMainWindow):
             elif not on and self._awake:
                 a = QDBusArgument(); a.add(self._awake, QMetaType.Type.UInt.value); self._awake = None; bus.asyncCall(msg("UnInhibit", a))
         except Exception: self._awake = None
-
-    def play_state(self): return self.player.state()
-
-    def play_diag(self): return self.player.diag()
-
-    def play_action(self, d):
-        """The "play" and "playctl" actions of the phone and the PC. Runs in any thread, and "play" blocks until the TV starts."""
-        if d.get("cmd") == "down_tv":           # a preference, so it also works with the TV off
-            if not isinstance(d.get("value"), bool): return {"ok": False, "error": tr("invalid request")}
-            self.player.set_down(tv=d["value"]); tvcast.save_cfg(down_tv=d["value"]); ui(self._down_changed); return {"ok": True}
-        if not self.tv: return {"ok": False, "error": tr("Not connected to the TV")}
-        try:
-            if d.get("do") == "play":
-                url = d.get("url"); title = d.get("title", "")
-                if not isinstance(url, str) or not isinstance(title, str): return {"ok": False, "error": tr("invalid request")}
-                return {"ok": True, **self.player.start(url, title[:200])}      # never local: files of the PC only through the File button of the app
-            cmd = d.get("cmd")
-            if cmd == "sub": self.player.select_kodi_sub(d.get("index")); return {"ok": True}
-            if cmd == "audio":
-                if not isinstance(d.get("value"), str) or len(d["value"]) > 40: return {"ok": False, "error": tr("Invalid audio track")}
-                self.player.set_audio(d["value"]); return {"ok": True}
-            if cmd == "to_kodi": self.player.kodi_handoff(); return {"ok": True}
-            if cmd == "next": self.player.kodi_next(); return {"ok": True}
-            if cmd == "prev": self.player.kodi_prev(); return {"ok": True}
-            if cmd in ("sub_scale", "sub_delay", "sub_pos"):
-                val = d.get("value")
-                if cmd == "sub_scale":
-                    if not isinstance(val, (int, float)) or isinstance(val, bool) or not 50 <= val <= 200: return {"ok": False, "error": tr("Invalid size")}
-                    self.player.set_sub_scale(val / 100.0); tvcast.save_cfg(sub_scale=int(val))
-                elif cmd == "sub_delay":
-                    if not isinstance(val, (int, float)) or isinstance(val, bool) or not abs(val) <= playto.SUB_DELAY_MAX: return {"ok": False, "error": tr("Invalid delay")}
-                    self.player.set_sub_delay(val); tvcast.save_cfg(sub_delay=float(val))
-                else:
-                    if not isinstance(val, (int, float)) or isinstance(val, bool) or not 0 <= val <= 40: return {"ok": False, "error": tr("Invalid position")}
-                    self.player.set_sub_pos(val); tvcast.save_cfg(sub_pos=int(val))
-                return {"ok": True}
-            if cmd == "play_mode":
-                val = d.get("value")
-                if val not in ("auto", "page", "native"): return {"ok": False, "error": tr("invalid mode")}
-                self.player.set_play_mode(val); tvcast.save_cfg(play_mode=val); return {"ok": True}
-            if cmd not in ("play", "pause", "stop", "seek"): return {"ok": False, "error": tr("invalid command")}
-            self.player.control(cmd, d.get("pos")); return {"ok": True}
-        except playto.PlayError as e: return play_error(e)
-        except Exception as e: return {"ok": False, "error": tr("Unexpected failure: {error}", error=str(e)[:100])}
 
     def _airrx_changed(self):
         w = getattr(self, "rxtab", None)
@@ -2399,6 +2292,10 @@ class Win(QMainWindow):
         w = getattr(self, "rxtab", None); st = self.airrx.state(); o = w.opts() if w else airrecv.clean(None)
         return {"ok": self.airrx.available(), "on": o["on"], "running": st["running"], "name": o["name"], "pin": bool(o["pin"]),
                 "device": (st["device"] or tr("device")) if st["clients"] or st["device"] else "", "error": st["error"]}
+
+    def set_down_tv(self, on):
+        """Progress of the download on the TV while paused. Can be called from any thread."""
+        self.player.set_down(tv=on); tvcast.save_cfg(down_tv=on); ui(self._down_changed)
 
     def _down_changed(self):
         w = getattr(self, "playtab", None)
@@ -2435,9 +2332,6 @@ class Win(QMainWindow):
         self.pump.feed(dx, dy, scroll, click if click in ("left", "back", "home") else None); return True
 
     # ----- control of the computer itself from the phone
-    def _new_pc_key(self):
-        k = secrets.token_urlsafe(24); tvcast.save_cfg(pc_key=k); return k
-
     def set_pc_control(self, on):
         self.pc_pref = bool(on)
         self._save(); self.apply_pc()
@@ -2457,39 +2351,6 @@ class Win(QMainWindow):
     def _pc_changed(self):
         self.phonedlg.refresh(); self._web_changed()
 
-    def pc_action(self, d):
-        """Requests of the page meant for this computer. Runs in the thread of the HTTP server."""
-        if not self.pc_pref: return {"ok": False, "error": tr("Turn it on in the computer app: Connect the phone › Allow controlling this computer")}
-        if not d.get("_secure"): return {"ok": False, "error": tr("The computer control only works through the HTTPS link")}
-        if not d.get("_pc"): return {"ok": False, "error": tr("This phone is not authorized: tap Authorize this phone"), "auth": False}
-        if not self.web or not self.pc.ready: return {"ok": False, "error": self.pc.error or tr("Allow the control in the KDE dialog, on the computer")}
-        if d.get("do") == "pwfocus": return self.pwatch.wait(d.get("was") is True, kind=d["kind"] if type(d.get("kind")) is int else None)
-        if d.get("do") == "pwdetect": return self.set_pwdetect(d.get("on") is True)
-        if d.get("do") == "appfav": return self.pc_fav(d.get("id"), d.get("on") is True)
-        r = self.pc.handle(d)
-        if d.get("do") == "apps": r["favs"] = self.pc_favs if self.pc_favs is not None else self.pc.starters()
-        return r
-
-    def pc_fav(self, i, on):
-        """Favorite programs of the computer. Until the first change they are the browser, the files and the settings."""
-        if on and not self.pc.apps.get(i): return {"ok": False, "error": tr("That program is no longer on the computer")}
-        new = self.pc_favs if self.pc_favs is not None else self.pc.starters(); new = [x for x in new if x != i] + [i] * on
-        if len(new) > 24: return {"ok": False, "error": tr("There are already 24 favorites. Remove one first")}
-        def save(): self.pc_favs = new; self._save(); return {"ok": True, "favs": new}
-        return self.call_ui(save)
-
-    def pc_icon(self, i):
-        """PNG of the icon of a program in the menu, or None. The icon themes only answer in the interface thread."""
-        a = self.pc.apps.get(i)
-        if not a: return None
-        def draw():
-            from PyQt6.QtCore import QBuffer, QByteArray, QIODevice
-            ic = QIcon(a["icon"]) if a["icon"].startswith("/") else QIcon.fromTheme(a["icon"]); pm = ic.pixmap(QSize(128, 128), 1.0)
-            if pm.isNull(): return b""
-            ba = QByteArray(); buf = QBuffer(ba); buf.open(QIODevice.OpenModeFlag.WriteOnly); pm.save(buf, "PNG"); return bytes(ba)
-        if a["icon"] not in self._pc_icons: self._pc_icons[a["icon"]] = self.call_ui(draw) if a["icon"] else b""
-        return self._pc_icons[a["icon"]] or None
-
     def _pw_apply(self):
         if self.pw_pref and self.pc_pref and self.web: self.pwatch.start(); bg(self._pw_service)
         else: self.pwatch.stop()
@@ -2508,36 +2369,9 @@ class Win(QMainWindow):
 
     def set_files(self, on): self.files_pref = bool(on); self._save(); self._pc_changed()
 
-    def files_on(self): return self.files_pref and bool(self.web)
-
-    def files_gate(self, secure, auth):
-        """None if this phone may use the files, otherwise what to tell it."""
-        if not self.files_on(): return {"error": tr("Turn it on in the computer app: Connect the phone › Allow opening and organizing files"), "off": True}
-        if not secure: return {"error": tr("The files of the computer only open through the HTTPS link")}
-        if not auth: return {"error": tr("This phone is not authorized"), "auth": False}
-
-    def files_action(self, d):
-        """Files of this computer asked by the page. Runs in the thread of the HTTP server."""
-        e = self.files_gate(d.get("_secure"), d.get("_pc"))
-        return {**e, "ok": False} if e else self.files.handle(d)
-
-    def _play_file(self, path):
-        if not self.tv: raise pcfiles.FileError(tr("Not connected to the TV"))
-        try: return self.player.start(path, local=True)
-        except playto.PlayError as e: raise pcfiles.FileError(str(e))
-
-    def pc_auth(self, d):
-        """Authorizes a phone without reading the QR code again. Runs in the thread of the HTTP server. The key only leaves after someone clicks Allow on the computer screen."""
-        if not d.get("_secure"): return {"ok": False, "error": tr("The computer control only works through the HTTPS link")}
-        if d.get("check"): return {"ok": True, "auth": bool(d.get("_pc"))}
-        if not (self.pc_pref or self.files_pref): return {"ok": False, "error": tr("Turn it on in the computer app: Connect the phone › Allow controlling this computer")}
-        if "id" in d:
-            st = self.pcgate.status(d["id"], d["_ip"])
-            return {"ok": True, "st": st, "pk": self.pc_key} if st == "ok" else {"ok": True, "st": st}
-        try: r, new = self.pcgate.request(d["_ip"])
-        except ValueError as e: return {"ok": False, "error": str(e)}
-        if new: ui(self._pc_ask, r)
-        return {"ok": True, "id": r["id"], "code": r["code"]}
+    def ask_phone(self, r):
+        """Asks on the screen whether a phone may use this computer. Can be called from any thread."""
+        ui(self._pc_ask, r)
 
     def _pc_ask(self, r):
         if self.pcask: self.pcask.close()
@@ -2547,24 +2381,11 @@ class Win(QMainWindow):
         yes = b.addButton(tr("Allow"), QMessageBox.ButtonRole.AcceptRole); no = b.addButton(tr("Refuse"), QMessageBox.ButtonRole.RejectRole)
         b.setDefaultButton(no); b.setEscapeButton(no); b.setModal(False); b.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
         def done(_=0):
-            self.pcgate.answer(r["id"], b.clickedButton() is yes)
+            self.phone.gate.answer(r["id"], b.clickedButton() is yes)
             if self.pcask is b: self.pcask = None
             b.deleteLater()
-        b.finished.connect(done); t = QTimer(b); t.setSingleShot(True); t.timeout.connect(b.reject); t.start(int(self.pcgate.TTL * 1000))
+        b.finished.connect(done); t = QTimer(b); t.setSingleShot(True); t.timeout.connect(b.reject); t.start(int(self.phone.gate.TTL * 1000))
         b.show(); b.raise_(); b.activateWindow(); self.notify(tr("Authorize phone"), tr("A phone wants to use this computer. Code: {code}", code=r['code']))
-
-    def mouse_action(self, d):
-        """The "mouse" action of the web page. Runs in the thread of the HTTP server, without the interface."""
-        def num(k, lim):
-            v = d.get(k, 0)
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")): raise ValueError(k)
-            return max(-lim, min(lim, round(v)))
-        try: dx, dy, sc = num("dx", 2000), num("dy", 2000), num("scroll", 12)
-        except ValueError as e: return {"ok": False, "error": tr("invalid value: {name}", name=e)}
-        click = d.get("click")
-        if click not in (None, "left", "back", "home"): return {"ok": False, "error": tr("invalid click")}
-        if not self.mouse_feed(dx, dy, sc, click): return {"ok": False, "error": tr("Not connected to the TV")}
-        return {"ok": True}
 
     def open_keyboard(self):
         self.show_front(); self.tabs.setCurrentWidget(self.km_tab); self.kbdlg.refresh(); self.kbdlg.edit.setFocus()
@@ -2576,15 +2397,15 @@ class Win(QMainWindow):
 
     def yt_mode(self):
         """YouTube in the foreground and no system text field active on the TV: the text goes through the on-screen keyboard of YouTube."""
-        return bool(self.tv and self.fg and self.fg["id"].startswith("youtube.leanback") and not self.kb.get("focus"))
+        return bool(self.tv and self.fg and self.brand.kind(self.fg["id"]) == "youtube" and not self.kb.get("focus"))
 
     def send_text(self, dele=0, ins="", enter=False):
         """Virtual keyboard: erases characters, inserts text and presses Enter in the focused text field of the TV, in this order."""
         if not self.tv: return
         if self.yt_mode(): return self.ytin.send(dele, ins, enter)
-        if dele: self.call("com.webos.service.ime/deleteCharacters", {"count": dele})
-        if ins: self.call("com.webos.service.ime/insertText", {"text": ins, "replace": 0})
-        if enter: self.call("com.webos.service.ime/sendEnterKey")
+        if dele: self.ask_tv("erase", dele)
+        if ins: self.ask_tv("write", ins)
+        if enter: self.ask_tv("enter")
 
     def open_screen(self):
         if self.scrdlg is None: self.scrdlg = ScreenDialog(self)
@@ -2595,100 +2416,31 @@ class Win(QMainWindow):
         self.infodlg.show(); self.infodlg.raise_(); self.infodlg.activateWindow()
 
     def capture_jpeg(self, max_age=0.12, soft=False):
-        """Screen capture of the TV as JPEG. Thread-safe, and very close captures reuse the previous one. Call it outside the interface thread."""
+        """Screen capture of the TV as JPEG. Call it outside the interface thread."""
         tv = self.tv
         if not tv: raise OSError(tr("Not connected to the TV"))
         if soft and (self.ytin.busy or not self.ytin.q.empty()): raise OSError(tr("typing on the TV"))   # the thumbnail does not get in the way of typing
-        if not self._cap_lock.acquire(timeout=8): raise OSError(tr("the TV is busy with another capture"))
-        try:
-            c = self._cap
-            if c and c[2] is tv and not c[3] and time.time() - c[0] < max_age: return c[1]
-            if c and c[2] is tv and c[3] and time.time() - c[0] < 3: raise OSError(c[3])   # it has just failed, so do not insist at every request
-            try: jpg = tv.capture()
-            except OSError as e: self._cap = (time.time(), None, tv, str(e)); raise
-            self._cap = (time.time(), jpg, tv, ""); return jpg
-        finally: self._cap_lock.release()
+        return tv.picture(max_age)
 
     def tv_info(self):
         """What the TV lets us read. It makes many calls in a row, so call it outside the interface thread."""
         tv = self.tv
         if not tv: raise OSError(tr("Not connected to the TV"))
-        with self._info_lock:                        # one reading at a time, and requests in a row reuse the result of a few seconds ago
-            c = self._info
-            if c and c[2] is tv and time.time() - c[0] < 2.5: return c[1]
-            d = self._tv_info(tv); self._info = (time.time(), d, tv); return d
-
-    def _tv_info(self, tv):
-        t_end = time.time() + 12; dead = []
-        def one(uri, p=None):
-            if dead or time.time() > t_end: return {}
-            r, e = tv.call_sync(uri, p, 3)
-            if isinstance(e, TimeoutError): dead.append(1)       # silent TV: give up soon instead of waiting for every call
-            return r if isinstance(r, dict) and not e and r.get("returnValue", True) else {}
-        def st(cat, k): return (one("settings/getSystemSettings", {"category": cat, "keys": [k]}).get("settings") or {}).get(k)
-        si, pw, so, au = (one("system/getSystemInfo"), one("com.webos.service.tvpower/power/getPowerState"),
-                          one("com.webos.service.apiadapter/audio/getSoundOutput"), one("audio/getStatus"))
-        tz = st("time", "timeZone"); pic = {k: st("picture", k) for k in ("brightness", "contrast", "color", "backlight", "energySaving")}
-        return {"model": si.get("modelName"), "power": pw.get("state"), "sound_output": so.get("soundOutput"), "volume": au.get("volume"), "mute": au.get("mute"),
-                "sound_mode": st("sound", "soundMode"), "av_sync": st("sound", "avSync"), "picture": {k: v for k, v in pic.items() if v is not None},
-                "country": st("option", "country"), "tz": tz.get("ZoneID") if isinstance(tz, dict) else None,
-                "fg": self.app_title(self.fg["id"]) if self.fg else None, "sound_outputs": [{"id": k, "label": t} for k, t in SOUND_OUT.items()]}
+        fg = self.fg; return {**tv.details(), "fg": self.app_title(fg["id"]) if fg else None, "sound_outputs": [{"id": k, "label": t} for k, t in tv.SOUND_OUT.items()]}
 
     def open_phone(self):
         self.phonedlg.show(); self.phonedlg.raise_(); self.phonedlg.activateWindow()
 
-    def icon_path(self, app_id): return self._icons.get(app_id)
-
-    def pwa_icon(self, size):
-        """Square opaque PNG, since iOS requires an opaque background in the home screen icon: a TV over a blue gradient."""
-        size = size if size in (180, 192, 512) else 192
-        if size not in self._pwa_icons:
-            from PyQt6.QtCore import QBuffer, QByteArray, QIODevice
-            im = QImage(size, size, QImage.Format.Format_RGB32); p = QPainter(im); p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            from PyQt6.QtGui import QLinearGradient
-            g = QLinearGradient(0, 0, size, size); g.setColorAt(0, QColor("#3ab0ee")); g.setColorAt(1, QColor("#2466c4")); p.fillRect(0, 0, size, size, g)
-            u = size / 100.0; pen = QPen(QColor("white"), 6.5 * u); pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin); pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(pen); p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(QRectF(22 * u, 28 * u, 56 * u, 38 * u), 7 * u, 7 * u)       # screen, inside the safe area of the icon
-            p.drawLine(QPointF(38 * u, 76 * u), QPointF(62 * u, 76 * u))                  # stand
-            p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(255, 255, 255, 235)); p.drawPolygon(QPolygonF([QPointF(44 * u, 40 * u), QPointF(44 * u, 55 * u), QPointF(58 * u, 47.5 * u)]))  # play
-            p.end(); ba = QByteArray(); buf = QBuffer(ba); buf.open(QIODevice.OpenModeFlag.WriteOnly); im.save(buf, "PNG"); self._pwa_icons[size] = bytes(ba)
-        return self._pwa_icons[size]
-
     def call_ui(self, fn): return call_ui(fn)
 
-    def pc_net(self):
-        """Addresses of this computer on the local network, for the page: [{ip, kind, tv}], where `tv` marks the one that talks to the TV. Read again every 5 s."""
-        c = getattr(self, "_pcnet", None); tvip = self.ip.text().strip()
-        if c and c[1] == tvip and time.monotonic() - c[0] < 5: return c[2]
-        F, T = QNetworkInterface.InterfaceFlag, QNetworkInterface.InterfaceType; out = []; me = "" if re.search("[^0-9.]", tvip) else self._my_ip()      # a name instead of a number does not query DNS in the interface
-        for i in QNetworkInterface.allInterfaces():
-            fl = i.flags(); kind = {T.Ethernet: tr("Cable"), T.Wifi: "Wi-Fi"}.get(i.type())
-            if not kind or not fl & F.IsRunning or fl & F.IsLoopBack: continue
-            real = os.path.exists(f"/sys/class/net/{i.name()}/device")         # bridges and virtual machine cards stay out
-            for e in i.addressEntries():
-                a = e.ip()
-                if a.protocol() == QAbstractSocket.NetworkLayerProtocol.IPv4Protocol and (real or a.toString() == me): out.append({"ip": a.toString(), "kind": kind, "tv": a.toString() == me})
-        if me and not any(x["tv"] for x in out) and not me.startswith("127."): out.append({"ip": me, "kind": tr("Network"), "tv": True})
-        out.sort(key=lambda x: not x["tv"]); self._pcnet = (time.monotonic(), tvip, out); return out
-
-    def snapshot(self):
-        sets = {"transp": self.transp.currentIndex(), "mon": self.mon.currentIndex(), "custom": self.custom.currentText(),
+    def cast_settings(self):
+        return {"transp": self.transp.currentIndex(), "mon": self.mon.currentIndex(), "custom": self.custom.currentText(),
                 "preset": self.preset.currentIndex(), "width": self.width.currentIndex(), "kbps": self.kbps.value(),
                 "fps": self.fps.value(), "enc": self.encsel.currentIndex(), "audio": self.audio.isChecked(), "split": self.split.isChecked()}
-        apps = [{"id": i, "title": self.launch[i], "icon": self._icon_ver.get(i, 0),
-                 "fav": i in self.fav, "rec": i in self.recent} for i in self.apps_order]
-        port = self.tv_port(); pcin = f"HDMI_{port[1]}" if port else ""
-        return {"state": self.state, "status": self.status.text(), "ip": self.ip.text(), "pc_net": self.pc_net(), "volume": self.vol.value(), "mute": self.mute.isChecked(),
-                "inputs": [{"id": d["id"], "label": tr("{name} (computer)", name=d.get("label") or d["id"]) if d["id"] == pcin else d.get("label") or d["id"]} for d in self.inputs], "apps": apps, "fg": self.fg, "err": {"n": self.err_seq, "msg": self.err_msg}, "kb": self.kb, "yt": self.yt_mode(), "theme": self.theme_snapshot(),
-                "https_port": self.web.sport if self.web else None,
-                "airrx": self.airrx_state(), "elem": self.elem_state(), "screen": self.screen_state(), "down_tv": self.player.down_tv if koditv.available() and getattr(self, "player", None) else None,
-                "onpower": {"value": self.onpower, "options": self.onpower_options()},
-                "pc": {"enabled": self.pc_pref, "ready": self.pc.ready, "info": self.pc_status()},
-                "files": {"enabled": self.files_pref},
-                "cast": {"running": self.casting(), "stopping": self.cast_stopping, "info": self.cast_info.text()}, "settings": sets,
-                "options": {"transports": TRANSPORTS, "monitors": MONITORS, "resolutions": RESOLUTIONS, "presets": [p[0] for p in PRESETS],
-                            "widths": [f"{w}px" for w in WIDTHS], "encoders": [tr("CPU (less delay)"), tr("GPU (saves power)")]}}
+
+    def cast_options(self):
+        return {"transports": TRANSPORTS, "monitors": MONITORS, "resolutions": RESOLUTIONS, "presets": [p[0] for p in PRESETS],
+                "widths": [f"{w}px" for w in WIDTHS], "encoders": [tr("CPU (less delay)"), tr("GPU (saves power)")]}
 
     def theme_snapshot(self):
         i = theme_info(); t = THEMES.get(TH["key"], THEMES["auto"])
@@ -2706,83 +2458,14 @@ class Win(QMainWindow):
             if k in v: w.setChecked(bool(v[k]))
         self._save(); self._web_changed()
 
-    def action(self, d):
-        do = d.get("do")
-        if do in ("key", "vol", "mute", "input", "launch", "media", "power", "toast", "url", "text", "soundout", "closeapp") and not self.tv and not (do == "power" and d.get("what") == "wol"):
-            return {"ok": False, "error": tr("Not connected to the TV")}
-        if do == "connect":
-            if self.state != "busy": self.start_connect(True)
-        elif do == "airrx":
-            if d.get("cmd") == "disconnect": self.rxtab.disconnect_all()
-            elif not isinstance(d.get("on"), bool): return {"ok": False, "error": tr("invalid request")}
-            elif d["on"] and not self.airrx.available(): return {"ok": False, "error": tr("The AirPlay receiver is not installed on this computer")}
-            else: self.rxtab.on.setChecked(d["on"]); self._web_changed()        # the same box of the Receive tab, so it saves and applies the same way
-        elif do == "elem":
-            if d.get("cmd") not in ("apply", "undo"): return {"ok": False, "error": tr("invalid request")}
-            ok, text = self.elem_run(d["cmd"]); return {"ok": True, "text": text} if ok else {"ok": False, "error": text}
-        elif do == "onpower":
-            if not self.set_onpower(str(d.get("value") or "")): return {"ok": False, "error": tr("invalid option")}
-        elif do == "disconnect":
-            if self.state == "ok": self.disconnect()
-        elif do == "key":
-            if d.get("name") not in KEYS: return {"ok": False, "error": tr("invalid key")}
-            self.key(d["name"])
-        elif do == "vol":
-            v = max(0, min(100, int(d.get("value", 0)))); self._lock = True; self.vol.setValue(v); self._lock = False
-            self.call("audio/setVolume", {"volume": v})
-        elif do == "mute":
-            self._lock = True; self.mute.setChecked(bool(d.get("on"))); self._lock = False; self.call("audio/setMute", {"mute": bool(d.get("on"))})
-        elif do == "input":
-            if str(d.get("id")) not in [x["id"] for x in self.inputs]: return {"ok": False, "error": tr("invalid input")}
-            self.call("tv/switchInput", {"inputId": str(d["id"])})
-        elif do == "launch":
-            if d.get("id") not in self.launch: return {"ok": False, "error": tr("unknown app")}
-            self._launch(d["id"])
-        elif do == "fav":
-            if d.get("id") not in self.launch: return {"ok": False, "error": tr("unknown app")}
-            self._fav_toggle(d["id"])
-        elif do == "media":
-            if d.get("cmd") not in ("rewind", "play", "pause", "stop", "fastForward"): return {"ok": False, "error": tr("invalid command")}
-            self.call("media.controls/" + d["cmd"])
-        elif do == "power":
-            w = d.get("what")
-            if w == "wol":
-                err = self.wol()
-                if err: return {"ok": False, "error": err}
-            elif w == "screen_off": self.call("com.webos.service.tvpower/power/turnOffScreen")
-            elif w == "screen_on": self.call("com.webos.service.tvpower/power/turnOnScreen")
-            elif w == "off": self.call("system/turnOff")
-            else: return {"ok": False, "error": tr("invalid power action")}
-        elif do == "text":  # virtual keyboard: erases characters, inserts text and presses Enter on the TV
-            dele, ins = d.get("delete", 0), d.get("insert", "")
-            if not isinstance(dele, int) or isinstance(dele, bool) or not isinstance(ins, str) or not 0 <= dele <= 200 or len(ins) > 200:
-                return {"ok": False, "error": tr("invalid text")}
-            self.send_text(dele, ins, bool(d.get("enter")))
-        elif do == "soundout":
-            if not isinstance(d.get("output"), str) or d["output"] not in SOUND_OUT: return {"ok": False, "error": tr("invalid sound output")}
-            self.call("com.webos.service.apiadapter/audio/changeSoundOutput", {"output": d["output"]})
-        elif do == "closeapp":
-            aid = self.fg["id"] if self.fg else None
-            if not aid or aid in ("com.webos.app.home", "com.webos.app.screensaver"): return {"ok": False, "error": tr("no app to close")}
-            self.call("system.launcher/close", {"id": aid})
-        elif do == "toast": self.call("system.notifications/createToast", {"message": str(d.get("text", ""))[:200]})
-        elif do == "url":
-            u = str(d.get("url", "")).strip()
-            if not u.lower().startswith(("http://", "https://")): u = "https://" + u
-            self.call("system.launcher/open", {"target": u})
-        elif do == "settings": self.apply_settings(d.get("values") or {})
-        elif do == "cast":
-            if bool(d.get("on")) != self.casting(): self.on_cast()
-        elif do == "mirror":      # mirrors the real screen with sound, for sites with DRM, and restores the options on stop
-            if d.get("on") is False:
-                if self.casting(): self.on_cast()
-            elif not self.casting():
-                self._mirror_prev = (self.mon.currentIndex(), self.custom.currentText(), self.transp.currentIndex(), self.audio.isChecked(), self.encsel.currentIndex())
-                self.mon.setCurrentIndex(SRC_WINDOW if d.get("window") else 0); self.transp.setCurrentIndex(2); self.audio.setChecked(True)
-                self.on_cast()
-                if not self.cast: self._cast_finish()
-        else: return {"ok": False, "error": tr("unknown action")}
-        return {"ok": True}
+    def mirror(self, on, window=False):
+        """Mirrors the real screen with sound, for sites with DRM, and restores the options on stop."""
+        if on == self.casting(): return
+        if on:
+            self._mirror_prev = (self.mon.currentIndex(), self.custom.currentText(), self.transp.currentIndex(), self.audio.isChecked(), self.encsel.currentIndex())
+            self.mon.setCurrentIndex(SRC_WINDOW if window else 0); self.transp.setCurrentIndex(2); self.audio.setChecked(True)
+        self.on_cast()
+        if on and not self.cast: self._cast_finish()
 
     # ================= life cycle =================
     def closeEvent(self, ev):
@@ -2814,12 +2497,11 @@ class Win(QMainWindow):
 
     def _gsc_do(self, i):
         keys = {"vol_up": "VOLUMEUP", "vol_down": "VOLUMEDOWN", "mute": "MUTE", "home": "HOME", "back": "BACK"}
-        calls = {"screen_off": "com.webos.service.tvpower/power/turnOffScreen", "screen_on": "com.webos.service.tvpower/power/turnOnScreen",
-                 "play": "media.controls/play", "pause": "media.controls/pause", "tv_off": "system/turnOff"}
+        asks = {"screen_off": ("screen", False), "screen_on": ("screen", True), "play": ("media", "play"), "pause": ("media", "pause"), "tv_off": ("turn_off",)}
         if i == "show": return self.show_front()
         if not self.tv: return self.say_toast(tr("Not connected to the TV"))
         if i in keys: self.key(keys[i])
-        elif i in calls: self.call(calls[i])
+        elif i in asks: self.ask_tv(*asks[i])
 
     def _shutdown(self):
         try: self._save_late()
@@ -2828,7 +2510,7 @@ class Win(QMainWindow):
         if self.klink: self.klink.stop()
         try: self.player.shutdown()
         except Exception: pass
-        self.files.stop()
+        self.phone.files.stop()
         try: self.airrx.stop(wait=True)
         except Exception: pass
         if self._desk or self._desk_prev:
