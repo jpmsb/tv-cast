@@ -1,0 +1,58 @@
+"""The whole window with a stand-in TV, in a process and a home folder of its own, and what the phone asks from it."""
+import json, os, subprocess, sys, tempfile, unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CODE = r"""
+import json, sys
+import tvcast_qt as qt
+from PyQt6.QtTest import QTest
+log = []; qt.pcscreen.tv_port = lambda: None          # not the cable of this computer
+ANSWERS = {"com.webos.applicationManager/getForegroundAppInfo": {"appId": "netflix"}, "com.webos.service.tvpower/power/getPowerState": {"state": "Active"},
+           "com.webos.service.ime/registerRemoteKeyboard": {"currentWidget": {"focus": True, "contentType": "text"}}, "audio/getVolume": {"volumeStatus": {"volume": 11, "muteStatus": False}},
+           "tv/getExternalInputList": {"devices": [{"id": "HDMI_1", "label": "PC"}]}, "com.webos.applicationManager/listLaunchPoints": {"launchPoints": [{"id": "netflix", "title": "Netflix"}]}}
+
+class Fake(qt.WebOS):
+    @staticmethod
+    def find(timeout=4): return None
+    @staticmethod
+    def reachable(ip, timeout=2): return True
+    def connect(self): pass
+    def close(self): self.stop_keys()
+    def call(self, uri, payload=None, cb=None, sub=False):
+        log.append([uri, payload])
+        if cb: cb(ANSWERS.get(uri, {}), None)
+    def button(self, name): log.append(["button", name])
+    def mouse(self, *a, **k): log.append(["mouse", a, k])
+
+app = qt.QApplication([]); qt.BR = qt.Bridge(); qt._ORIG_PAL = qt.QPalette(app.palette()); qt.apply_theme(app); qt.Win.brand = Fake
+w = qt.Win(); qt.follow_system(app, w.retheme); w.show(); w.start_connect(True); QTest.qWait(500); p = w.phone; out = {"state": p.snapshot(), "do": []}
+for d in json.loads(sys.argv[1]): log.clear(); r = p.action(d); QTest.qWait(20); out["do"].append([r, list(log)])
+log.clear(); out["mouse"] = [p.mouse_action({"dx": 5, "click": "left"}), p.mouse_action({"dx": float("nan")})]; QTest.qWait(80); out["moved"] = list(log)
+i = qt.TvInfoDialog(w); i.show(); QTest.qWait(200); out["info"] = i.txt.text(); w.disconnect(); out["off"] = p.action({"do": "key", "name": "UP"}); w._shutdown(); print("@@" + json.dumps(out))
+"""
+# what the phone asks, and the requests that reach the TV or the error
+CASES = [({"do": "key", "name": "UP"}, [["button", "UP"]]), ({"do": "vol", "value": 999}, [["audio/setVolume", {"volume": 100}]]), ({"do": "mute", "on": True}, [["audio/setMute", {"mute": True}]]),
+         ({"do": "input", "id": "HDMI_1"}, [["tv/switchInput", {"inputId": "HDMI_1"}]]), ({"do": "launch", "id": "netflix"}, [["system.launcher/launch", {"id": "netflix"}]]), ({"do": "media", "cmd": "play"}, [["media.controls/play", None]]),
+         ({"do": "power", "what": "screen_off"}, [["com.webos.service.tvpower/power/turnOffScreen", None]]), ({"do": "url", "url": "a.com"}, [["system.launcher/open", {"target": "https://a.com"}]]),
+         ({"do": "text", "delete": 2, "insert": "ab", "enter": True}, [["com.webos.service.ime/deleteCharacters", {"count": 2}], ["com.webos.service.ime/insertText", {"text": "ab", "replace": 0}], ["com.webos.service.ime/sendEnterKey", None]]),
+         ({"do": "soundout", "output": "headphone"}, [["com.webos.service.apiadapter/audio/changeSoundOutput", {"output": "headphone"}]]), ({"do": "closeapp"}, [["system.launcher/close", {"id": "netflix"}]]),
+         ({"do": "key", "name": "X"}, "invalid key"), ({"do": "input", "id": "Z"}, "invalid input"), ({"do": "launch", "id": "Z"}, "unknown app"), ({"do": "media", "cmd": "Z"}, "invalid command"), ({"do": "power", "what": "Z"}, "invalid power action"),
+         ({"do": "text", "insert": 3}, "invalid text"), ({"do": "soundout", "output": []}, "invalid sound output"), ({"do": "elem", "cmd": "Z"}, "invalid request"), ({"do": "Z"}, "unknown action")]
+
+
+class WindowTest(unittest.TestCase):
+    def test_window_and_phone(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".config").mkdir(); (Path(d) / ".config/tvcast.json").write_text(json.dumps({"ip": "127.0.0.9", "web_port": 18870, "gui": {"autostart": False}}))
+            env = {**os.environ, "HOME": d, "XDG_RUNTIME_DIR": d, "XDG_CONFIG_HOME": d + "/.config", "XDG_CACHE_HOME": d + "/.cache", "TVCAST_NO_LAUNCHER": "1", "TVCAST_LANG": "en", "QT_QPA_PLATFORM": "offscreen",
+                   "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent", "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1"}
+            p = subprocess.run([sys.executable, "-W", "ignore", "-c", CODE, json.dumps([c for c, _ in CASES])], env=env, capture_output=True, text=True, timeout=60)
+        self.assertIn("@@", p.stdout, p.stderr[-1500:]); r = json.loads(p.stdout.split("@@")[1]); s = r["state"]
+        self.assertEqual((s["state"], s["volume"], s["fg"], s["kb"], s["inputs"]), ("ok", 11, {"id": "netflix", "title": "Netflix"}, {"focus": True, "type": "text"}, [{"id": "HDMI_1", "label": "PC"}]))
+        for (ask, want), (reply, sent) in zip(CASES, r["do"]):
+            with self.subTest(ask): self.assertEqual((reply, sent), ({"ok": False, "error": want}, []) if isinstance(want, str) else ({"ok": True}, want))
+        self.assertTrue(r["mouse"][0]["ok"]); self.assertFalse(r["mouse"][1]["ok"]); self.assertEqual([m[0] for m in r["moved"]], ["mouse", "mouse"]); self.assertIn("Netflix", r["info"]); self.assertEqual(r["off"]["error"], "Not connected to the TV")
+
+
+if __name__ == "__main__": unittest.main()
