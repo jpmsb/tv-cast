@@ -21,7 +21,7 @@ def home_icon(name, color):
     """Icon of an option of the Kodi home screen, from the same KHOME table as the phone page, or None."""
     if not _home:
         _home[""] = ""
-        try: _home.update(re.findall(r"^ (\w+):'(.+)'", (Path(__file__).resolve().parent / "web" / "index.html").read_text("utf-8").split("const KHOME={", 1)[1].split("};", 1)[0], re.M))
+        try: _home.update(re.findall(r"^ (\w+):'(.+)'", (Path(__file__).resolve().parent.parent / "web" / "index.html").read_text("utf-8").split("const KHOME={", 1)[1].split("};", 1)[0], re.M))
         except (OSError, IndexError): pass
     if not _home.get(name): return None
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{_home[name]}</svg>'

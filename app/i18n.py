@@ -4,7 +4,7 @@ tr("Copied {n} of {total}", n=1, total=2) and trn("{n} file", "{n} files", n).""
 import json, locale, os
 from pathlib import Path
 
-DIR = Path(__file__).resolve().parent / "locale"
+DIR = Path(__file__).resolve().parent.parent / "locale"
 CFG = Path.home() / ".config" / "tvcast.json"
 LANG = "en"
 _texts = {}

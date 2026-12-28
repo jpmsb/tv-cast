@@ -163,7 +163,7 @@ def portal_screencast(virtual=None, window=False, retry=True):
 
 
 # ---------- AirPlay, the native mirroring of the TV, through doubletake ----------
-AIRPLAY_BIN = Path(os.environ.get("TVCAST_AIRPLAY_BIN") or Path(__file__).parent / "airplay" / "doubletake")
+AIRPLAY_BIN = Path(os.environ.get("TVCAST_AIRPLAY_BIN") or Path(__file__).resolve().parent.parent / "airplay" / "doubletake")
 AIRPLAY_CREDS = Path.home() / ".config" / "tvcast-airplay.json"
 # Lines of airplay/tvcast.patch that reach the screen. The markers stay, since tvcast_qt.py looks for them.
 AIRPLAY_LINES = ((re.compile(r"\[NET\] sending stopped after (?P<s>[\d.]+) s: (?P<error>.*)"), tr("[NET] sending stopped after {s} s: {error}")),
@@ -509,7 +509,7 @@ Flow: ScreenCast portal -> PipeWire -> GStreamer(x264) -> HLS in /dev/shm -> HTT
         sys.exit(run_airplay(a, ap_target, node, fd, size) or 0)
     key = secrets.token_urlsafe(16); sink = None if a.no_audio else default_sink()
     if a.rtc:
-        exe = Path(__file__).parent / "rtc" / "tvcast-rtc"
+        exe = Path(__file__).resolve().parent.parent / "rtc" / "tvcast-rtc"
         if not exe.exists(): sys.exit(tr("build it first: (cd rtc && go build -trimpath -ldflags='-s -w' -o tvcast-rtc .)"))
         port = 8766
         g = start_gst(node, fd, sink, a.fps, a.kbps, a.scale, size, rtc=True, encoder=a.encoder)

@@ -3,7 +3,7 @@ import ast, json, re, string, subprocess, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = [p for d in ("*.py", "tv/*.py") for p in ROOT.glob(d) if p.name != "i18n.py"]
+FILES = [p for d in ("*.py", "tv/*.py") for p in (ROOT / "app").glob(d) if p.name != "i18n.py"]
 fields = lambda s: {f for _, f, _, _ in string.Formatter().parse(s) if f}
 
 

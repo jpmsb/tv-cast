@@ -46,7 +46,7 @@ class WindowTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / ".config").mkdir(); (Path(d) / ".config/tvcast.json").write_text(json.dumps({"ip": "127.0.0.9", "web_port": 18870, "gui": {"autostart": False}}))
             env = {**os.environ, "HOME": d, "XDG_RUNTIME_DIR": d, "XDG_CONFIG_HOME": d + "/.config", "XDG_CACHE_HOME": d + "/.cache", "TVCAST_NO_LAUNCHER": "1", "TVCAST_LANG": "en", "QT_QPA_PLATFORM": "offscreen",
-                   "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent", "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1"}
+                   "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent", "PYTHONPATH": str(ROOT / "app"), "PYTHONDONTWRITEBYTECODE": "1"}
             p = subprocess.run([sys.executable, "-W", "ignore", "-c", CODE, json.dumps([c for c, _ in CASES])], env=env, capture_output=True, text=True, timeout=60)
         self.assertIn("@@", p.stdout, p.stderr[-1500:]); r = json.loads(p.stdout.split("@@")[1]); s = r["state"]
         self.assertEqual((s["state"], s["volume"], s["fg"], s["kb"], s["inputs"]), ("ok", 11, {"id": "netflix", "title": "Netflix"}, {"focus": True, "type": "text"}, [{"id": "HDMI_1", "label": "PC"}]))

@@ -4,7 +4,7 @@ import sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 import elempatch as ep
 
 MAIN = ep.IDS[0]; NAV = "resources/site-packages/elementum/navigation.py"; NEW = "resources/site-packages/elementum/countries_ptbr.py"
@@ -81,7 +81,7 @@ class ElementumTest(unittest.TestCase):
     def test_a_change_that_a_new_version_dropped_is_undone_too(self):
         cut = lambda b: b[:b.index(b"--- a/resources/site-packages/elementum/settings_file.py")] if b"settings_file.py" in b else b
         self.install(); before = self.files(); ep.run("apply"); self.newer(cut); self.assertEqual(self.state(), "old"); ep.run("undo"); self.assertEqual((self.files(), self.state()), (before, "off"))
-        with mock.patch.object(ep, "PATCHES", ep.Path(ep.__file__).parent / "elementum" / "patches"): ep.run("apply")
+        with mock.patch.object(ep, "PATCHES", ep.Path(ep.__file__).parent.parent / "elementum" / "patches"): ep.run("apply")
         self.assertEqual(self.state(), "old"); ep.run("apply"); self.assertEqual(self.state(), "on"); ep.run("undo"); self.assertEqual(self.files(), before)
 
     def test_interruption_at_any_point_can_be_completed_or_undone(self):

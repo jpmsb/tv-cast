@@ -5,7 +5,7 @@ from pathlib import Path
 
 from i18n import tr
 
-PATCHES = Path(__file__).resolve().parent / "elementum" / "patches"
+PATCHES = Path(__file__).resolve().parent.parent / "elementum" / "patches"
 KODI = Path.home() / ".kodi"
 KEPT = Path.home() / ".config" / "tvcast-elementum"      # the differences applied to each add-on, to undo them even after TV Cast changes its own
 IDS = ("plugin.video.elementum", "script.elementum.burst")

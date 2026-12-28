@@ -10,7 +10,7 @@ from i18n import tr
 
 SUB_EXT = {".srt", ".ass", ".ssa", ".vtt"}
 ADDON = "service.tvcast"
-SRC = Path(__file__).resolve().parent / "kodi" / ADDON
+SRC = Path(__file__).resolve().parent.parent / "kodi" / ADDON
 MAX_URL = 2000
 
 

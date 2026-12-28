@@ -8,7 +8,7 @@ import os, signal, sys
 import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib, Gst
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # vasync.py is in the project root
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app"))   # vasync.py
 from vasync import STALLED, convert_on_cpu, sync_before_encoding, watch_stall
 
 Gst.init(None)

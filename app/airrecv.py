@@ -4,7 +4,7 @@ import os, re, shutil, signal, socket, subprocess, threading, time
 from pathlib import Path
 from i18n import tr
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent
 PORT = 7100
 LOCAL_BIN = HERE / "airplay-rx" / "uxplay"
 REGISTER = Path.home() / ".config" / "tvcast-uxplay.register"

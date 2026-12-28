@@ -7,12 +7,13 @@ from pathlib import Path
 import elempatch, entries, kodilink, tvcast
 from i18n import tr
 
-SRC = Path(__file__).resolve().parent
+SRC = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
 TARGET = DATA / "tvcast"
 COMMAND = Path.home() / ".local/bin/tvcast"
 MARK = ".installed"
-ITEMS = ("*.py", "*.sh", "LICENSE", "README.md", "web", "locale", "kodi", "elementum", "airplay", "airplay-rx", "rtc", "tv")
+MAIN = "app/tvcast_qt.py"
+ITEMS = ("app", "*.sh", "LICENSE", "README.md", "web", "locale", "kodi", "elementum", "airplay", "airplay-rx", "rtc")
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc", "*.bak", "*.log")
 CONFIG = [Path.home() / ".config" / n for n in ("tvcast.json", "tvcast.lock", "tvcast_tls", "tvcast-airplay.json", "tvcast-uxplay.register", "tvcast-elementum")] + [Path.home() / ".cache/tvcast"]
 NEW, OLD = DATA / ".tvcast-new", DATA / ".tvcast-old"      # only touched when they have the mark
@@ -132,7 +133,7 @@ def running(installed=True):
             f = next((a for a in (d / "cmdline").read_bytes().decode(errors="replace").split("\0")[1:] if a and not a.startswith("-")), "")
             if Path(f).name != "tvcast_qt.py": continue
             p = ((d / "cwd").readlink() / f).resolve()
-            if (p == (TARGET / "tvcast_qt.py").resolve()) == installed: out.append((int(d.name), p))
+            if (p == (TARGET / MAIN).resolve()) == installed: out.append((int(d.name), p))
         except OSError: pass
     return out
 
@@ -140,7 +141,7 @@ def running(installed=True):
 def elsewhere():
     """Two copies share the settings and only one opens at a time, so one that runs from another folder has to be closed by the user."""
     o = running(False)
-    if o: print(tr("TV Cast is open from {path}. Close it and run this again.", path=o[0][1].parent))
+    if o: print(tr("TV Cast is open from {path}. Close it and run this again.", path=o[0][1].parent.parent if o[0][1].parent.name == "app" else o[0][1].parent))
     return bool(o)
 
 
@@ -192,7 +193,7 @@ def wipe(d):
 
 def copy():
     """Puts the files in a new folder and only then takes the place of the old one, so an interruption never leaves half a copy."""
-    if (OLD / MARK).is_file() and not TARGET.exists() and (OLD / "tvcast_qt.py").is_file() and (OLD / "installer.py").is_file(): OLD.rename(TARGET)
+    if (OLD / MARK).is_file() and not TARGET.exists() and (OLD / MAIN).is_file() and (OLD / "app/installer.py").is_file(): OLD.rename(TARGET)
     if TARGET.is_symlink(): raise OSError(tr("{path} is a link to another folder. Remove the link and try again.", path=TARGET))
     if TARGET.exists() and not (TARGET / MARK).is_file(): raise OSError(tr("{path} already exists and was not made by this installer", path=TARGET))
     wipe(NEW); wipe(OLD); NEW.mkdir(parents=True); (NEW / MARK).write_text("")
@@ -226,14 +227,14 @@ def build(auto):
 
 def shortcuts(auto):
     saved = lambda: g if isinstance(g := tvcast.load_cfg().get("gui"), dict) else {}
-    entries.APP = str(TARGET / "tvcast_qt.py"); entries.install_launcher()
+    entries.APP = str(TARGET / MAIN); entries.install_launcher()
     first = not isinstance(saved().get("autostart"), bool)          # in an update, an entry the user removed stays removed
     on = ask(tr("Start TV Cast with the computer, hidden in the tray?"), first or entries.start_file().is_file(), auto); entries.set_autostart(on); tvcast.save_cfg(gui={**saved(), "autostart": on})
     if not isinstance(saved().get("files"), bool):                  # asked once, then the choice lives in the app
         files = ask(tr("Allow opening and organizing the files of this computer from the phone? Only on phones you authorize. You can change it later in the app"), False, auto); tvcast.save_cfg(gui={**saved(), "files": files})
     COMMAND.parent.mkdir(parents=True, exist_ok=True)
     if COMMAND.is_symlink() or COMMAND.exists() and str(TARGET) not in COMMAND.read_text(errors="replace"): say(tr("{path} belongs to something else and was left alone", path=COMMAND), "!")
-    else: COMMAND.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(TARGET / "tvcast_qt.py"))} "$@"\n'); COMMAND.chmod(0o755)
+    else: COMMAND.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(TARGET / MAIN))} "$@"\n'); COMMAND.chmod(0o755)
 
 
 def kodi(auto):
@@ -276,7 +277,7 @@ def install(a):
         print(tr("Done. TV Cast is in the menu of the system. To remove it, run {path}", path=TARGET / "uninstall.sh"))
         again = again or not a.yes and sys.stdin.isatty() and ask(tr("Open it now?"), True)
     finally:
-        if again and (TARGET / "tvcast_qt.py").is_file(): subprocess.Popen([sys.executable, str(TARGET / "tvcast_qt.py")], cwd=Path.home(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        if again and (TARGET / MAIN).is_file(): subprocess.Popen([sys.executable, str(TARGET / MAIN)], cwd=Path.home(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return 0
 
 

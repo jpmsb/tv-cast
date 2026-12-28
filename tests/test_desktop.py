@@ -5,7 +5,7 @@ from unittest import mock
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"; os.environ["TVCAST_LANG"] = "en"
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "app"))
 from PyQt6.QtCore import QObject, QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtTest import QTest

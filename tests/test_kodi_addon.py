@@ -6,7 +6,7 @@ from unittest import mock
 os.environ["TVCAST_LANG"] = "en"
 ROOT = Path(__file__).resolve().parent.parent
 ADDON = Path(os.environ.get("ADDON_DIR", ROOT / "kodi/service.tvcast"))
-sys.path[:0] = [str(ROOT), str(ADDON)]
+sys.path[:0] = [str(ROOT / "app"), str(ADDON)]
 for name in ("xbmc", "xbmcaddon", "xbmcgui", "xbmcvfs", "xbmcplugin"): sys.modules[name] = mock.MagicMock(name=name)
 for mod, cls in (("xbmc", "Player"), ("xbmc", "Monitor"), ("xbmcgui", "WindowDialog")): setattr(sys.modules[mod], cls, type(cls, (), {}))
 sys.modules["xbmcaddon"].Addon.return_value.getAddonInfo.return_value = "/x"

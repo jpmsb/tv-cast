@@ -5,15 +5,15 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "app"))
 import elempatch, installer as ins, tvcast
 
 
 class RunningTest(unittest.TestCase):
     def test_only_the_app_itself_counts(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(ins, "TARGET", Path(d)):
-            f = Path(d) / "tvcast_qt.py"; f.write_text("import time; print(1, flush=True); time.sleep(30)"); other = Path(d) / "dev"; other.mkdir(); (other / f.name).write_text(f.read_text())
-            ps = [subprocess.Popen(c, cwd=w, stdout=subprocess.PIPE) for c, w in (([sys.executable, str(f), "--background"], "/"), ([sys.executable, "-B", f.name], d), (["tail", "-f", str(f)], "/"), ([sys.executable, str(other / f.name)], "/"))]
+            f = Path(d) / "app/tvcast_qt.py"; f.parent.mkdir(); f.write_text("import time; print(1, flush=True); time.sleep(30)"); other = Path(d) / "dev"; other.mkdir(); (other / f.name).write_text(f.read_text())
+            ps = [subprocess.Popen(c, cwd=w, stdout=subprocess.PIPE) for c, w in (([sys.executable, str(f), "--background"], "/"), ([sys.executable, "-B", f.name], f.parent), (["tail", "-f", str(f)], "/"), ([sys.executable, str(other / f.name)], "/"))]
             try:
                 for p in ps: p.stdout.read(1)
                 self.assertEqual({p for p, _ in ins.running()}, {ps[0].pid, ps[1].pid}); self.assertIn(ps[3].pid, {p for p, _ in ins.running(False)}); self.assertTrue(ins.stop()); self.assertIsNone(ps[2].poll()); self.assertIsNone(ps[3].poll())
@@ -31,7 +31,7 @@ class RunsTest(unittest.TestCase):
 class InstallerTest(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); self.home = h = Path(d.name); self.src = h / "download"; self.target = h / ".local/share/tvcast"; self.built = []; self.answers = {}
-        for f in ("tvcast_qt.py", "installer.py", "web/index.html", "kodi/a.py", "kodi/addon.xml", "kodi/__pycache__/a.pyc", *(f"{p}/{n}" for p, v in ins.PARTS.items() for n in v[1])): (self.src / f).parent.mkdir(parents=True, exist_ok=True); (self.src / f).write_text("1")
+        for f in ("app/tvcast_qt.py", "app/installer.py", "web/index.html", "kodi/a.py", "kodi/addon.xml", "kodi/__pycache__/a.pyc", *(f"{p}/{n}" for p, v in ins.PARTS.items() for n in v[1])): (self.src / f).parent.mkdir(parents=True, exist_ok=True); (self.src / f).write_text("1")
         for o, k, v in ((ins, "SRC", self.src), (ins, "TARGET", self.target), (ins, "NEW", self.target.with_name(".tvcast-new")), (ins, "OLD", self.target.with_name(".tvcast-old")), (ins, "elsewhere", lambda: False), (ins, "COMMAND", h / ".local/bin/tvcast"), (ins, "CONFIG", [h / ".config/tvcast.json"]), (tvcast, "CFG", h / ".config/tvcast.json"), (elempatch, "KODI", h / ".kodi"), (ins, "check", lambda: True), (ins, "firewall", lambda: None), (ins, "runs", lambda f: True), (ins, "running", lambda installed=True: []),
                         (ins, "command", lambda *n: "uxplay" not in n), (ins, "ask", lambda text, default, auto=False: next((v for k, v in self.answers.items() if k in text), default)), (ins.Path, "home", lambda: h), (ins.subprocess, "run", self.build), (ins.subprocess, "Popen", mock.Mock()), (ins.kodilink, "SRC", self.src / "kodi")):
             p = mock.patch.object(o, k, v); p.start(); self.addCleanup(p.stop)
@@ -46,12 +46,12 @@ class InstallerTest(unittest.TestCase):
     def files(self): return {str(p.relative_to(self.home)) for p in self.home.rglob("*") if p.is_file() and self.src not in p.parents}
 
     def test_install_and_remove_leave_nothing_behind(self):
-        self.assertEqual(self.go(), 0); f = self.files(); self.assertLessEqual({".local/share/tvcast/tvcast_qt.py", ".local/share/applications/local.tvcast.desktop", ".config/autostart/local.tvcast.desktop", ".local/bin/tvcast", ".kodi/addons/service.tvcast/a.py"}, f); self.assertFalse([x for x in f if "__pycache__" in x])
+        self.assertEqual(self.go(), 0); f = self.files(); self.assertLessEqual({".local/share/tvcast/app/tvcast_qt.py", ".local/share/applications/local.tvcast.desktop", ".config/autostart/local.tvcast.desktop", ".local/bin/tvcast", ".kodi/addons/service.tvcast/a.py"}, f); self.assertFalse([x for x in f if "__pycache__" in x])
         self.assertEqual(self.built, ["rtc"]); self.assertIn(str(self.target), (self.home / ".local/bin/tvcast").read_text()); self.assertIn(str(self.target), (self.home / ".config/autostart/local.tvcast.desktop").read_text())
         self.assertEqual(self.go(ins.uninstall), 0); self.assertEqual({x for x in self.files() if "tvcast.lock" not in x}, {".config/tvcast.json"}); self.go(); self.answers = {"Delete the settings": True}; self.go(ins.uninstall); self.assertFalse((self.home / ".config/tvcast.json").exists())
 
     def test_update_keeps_the_built_parts_while_the_sources_are_the_same(self):
-        self.go(); (self.src / "new.py").write_text("2"); (self.src / "kodi/a.py").unlink(); (self.src / "kodi/b.py").write_text("3"); self.go(); self.assertEqual(self.built, ["rtc"]); self.assertTrue((self.target / "new.py").exists()); self.assertFalse((self.target / "kodi/a.py").exists())
+        self.go(); (self.src / "app/new.py").write_text("2"); (self.src / "kodi/a.py").unlink(); (self.src / "kodi/b.py").write_text("3"); self.go(); self.assertEqual(self.built, ["rtc"]); self.assertTrue((self.target / "app/new.py").exists()); self.assertFalse((self.target / "kodi/a.py").exists())
         (self.src / "rtc/main.go").write_text("2"); self.go(); self.assertEqual(self.built, ["rtc", "rtc"])
 
     def test_choices_are_kept(self):
@@ -66,9 +66,9 @@ class InstallerTest(unittest.TestCase):
         (self.target / "mine").unlink(); self.target.rmdir(); c = self.home / ".local/bin/tvcast"; c.parent.mkdir(parents=True); c.write_text("other"); self.go(); self.assertEqual(c.read_text(), "other"); self.go(ins.uninstall); self.assertEqual(c.read_text(), "other")
 
     def test_interruption_keeps_a_whole_copy(self):
-        self.go(); (self.src / "tvcast_qt.py").write_text("2")
+        self.go(); (self.src / "app/tvcast_qt.py").write_text("2")
         with mock.patch.object(ins, "reuse", side_effect=KeyboardInterrupt): self.assertRaises(KeyboardInterrupt, self.go)
-        self.assertEqual((self.target / "tvcast_qt.py").read_text(), "1"); self.target.rename(ins.OLD); self.go(); self.assertEqual((self.target / "tvcast_qt.py").read_text(), "2"); self.assertEqual([p.name for p in self.target.parent.iterdir() if "tvcast" in p.name], ["tvcast"])
+        self.assertEqual((self.target / "app/tvcast_qt.py").read_text(), "1"); self.target.rename(ins.OLD); self.go(); self.assertEqual((self.target / "app/tvcast_qt.py").read_text(), "2"); self.assertEqual([p.name for p in self.target.parent.iterdir() if "tvcast" in p.name], ["tvcast"])
 
     def test_a_part_that_does_not_build_does_not_stop_the_rest(self):
         with mock.patch.object(ins.subprocess, "run", return_value=mock.Mock(returncode=1)): self.assertEqual(self.go(), 0)
@@ -77,7 +77,7 @@ class InstallerTest(unittest.TestCase):
     def test_app_that_does_not_close(self):
         self.go()
         with mock.patch.object(ins, "running", return_value=[(1, Path("x"))]), mock.patch.object(ins, "stop", return_value=False): self.assertEqual((self.go(), self.go(ins.uninstall)), (1, 1))
-        self.assertTrue((self.target / "tvcast_qt.py").exists())
+        self.assertTrue((self.target / "app/tvcast_qt.py").exists())
 
     def test_links_and_folders_of_the_user_are_left_alone(self):
         dev = self.home / "dev"; dev.mkdir(); (dev / "addon.xml").write_text("mine"); a = self.home / ".kodi/addons/service.tvcast"; a.parent.mkdir(parents=True); a.symlink_to(dev); c = self.home / ".local/bin/tvcast"; c.parent.mkdir(parents=True); c.symlink_to(self.home / "gone")

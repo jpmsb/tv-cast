@@ -5,7 +5,7 @@ from unittest import mock
 
 os.environ["TVCAST_LANG"] = "en"
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "app"))
 import tv, tvcast
 from tv.webos import WebOS
 from tv.ws import WS
@@ -111,7 +111,7 @@ class BrandTest(unittest.TestCase):
     def test_every_request_by_name_exists_and_takes_its_arguments(self):
         n = 0
         for f in ("tvcast_qt.py", "phone.py"):
-            for c in ast.walk(ast.parse((ROOT / f).read_text())):
+            for c in ast.walk(ast.parse((ROOT / "app" / f).read_text())):
                 if not isinstance(c, ast.Call) or getattr(c.func, "attr", "") != "ask_tv" or isinstance(c.args[0], ast.Starred): continue
                 n += 1; name = c.args[0].value; self.assertIn(name, tv.TV.__abstractmethods__); inspect.signature(getattr(tv.TV, name)).bind(None, *c.args[1:], cb=None)
         self.assertGreater(n, 25)

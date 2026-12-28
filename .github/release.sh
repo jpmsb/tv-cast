@@ -27,7 +27,7 @@ CGO_LDFLAGS="-lm" SOURCES="$WORK/src/doubletake" airplay/build.sh
 SOURCES="$WORK/src/uxplay" airplay-rx/build.sh -DNO_MARCH_NATIVE=ON
 cp /usr/share/doc/libfdk-aac-dev/copyright airplay/LICENSE.fdk-aac
 cp "$WORK/LICENSE.libplist" airplay-rx/
-python3 -B -c "
+PYTHONPATH=app python3 -B -c "
 import installer as i
 for part, (name, *_) in i.PARTS.items(): (i.SRC / part / (name + '.sources')).write_text(i.sources(i.SRC, part))"
 (cd "$WORK/src/doubletake" && go mod vendor)

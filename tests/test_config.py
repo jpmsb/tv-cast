@@ -4,7 +4,7 @@ from pathlib import Path
 
 os.environ["TVCAST_LANG"] = "en"
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "app"))
 import tvcast
 
 WRITER = """
@@ -34,7 +34,7 @@ class ConfigTest(unittest.TestCase):
             while not done.is_set():
                 if tvcast.load_cfg().get("key") != "pairing": bad_reads.append(1)
         ts = [threading.Thread(target=write, args=(n,)) for n in "ab"]; reader = threading.Thread(target=read); reader.start()
-        ps = [subprocess.Popen([sys.executable, "-c", WRITER, str(ROOT), str(tvcast.CFG), n]) for n in "cd"]
+        ps = [subprocess.Popen([sys.executable, "-c", WRITER, str(ROOT / "app"), str(tvcast.CFG), n]) for n in "cd"]
         for t in ts: t.start()
         for t in ts: t.join()
         codes = [p.wait(60) for p in ps]; done.set(); reader.join()

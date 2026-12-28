@@ -14,7 +14,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, unquote, quote
 
-WEB_DIR = Path(__file__).resolve().parent / "web"
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 COOKIE = "tvcast_t"
 PC_COOKIE = "tvcast_pc"      # key of the computer, HTTPS only
 TLS_DIR = Path(os.path.expanduser("~/.config/tvcast_tls"))

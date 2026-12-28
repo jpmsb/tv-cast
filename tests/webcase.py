@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "app"))
 import webui
 
 STATE = {"state": "ok", "status": "Connected", "ip": "10.0.0.9", "pc_net": [], "volume": 9, "mute": False, "inputs": [{"id": "HDMI_1", "label": "HDMI 1"}], "apps": [], "fg": {"id": "x", "title": "X"},

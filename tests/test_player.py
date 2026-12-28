@@ -5,7 +5,7 @@ from unittest import mock
 
 os.environ["TVCAST_LANG"] = "en"
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "app"))
 import i18n, playto
 
 
@@ -189,7 +189,7 @@ class TextTest(unittest.TestCase):
     SCRIPT = "import sys, json; sys.path.insert(0, '.'); import playto; print(json.dumps([playto.down_lines(json.loads(sys.argv[1])), [x['name'] for x in playto.audio_tracks(json.loads(sys.argv[2]))], playto.PageSource([], '').data.decode()]))"
 
     def texts(self, lang):
-        return json.loads(subprocess.run([sys.executable, "-c", self.SCRIPT, json.dumps(self.DOWN), json.dumps(self.INFO)], cwd=ROOT, env={**os.environ, "TVCAST_LANG": lang}, capture_output=True, text=True, check=True).stdout)
+        return json.loads(subprocess.run([sys.executable, "-c", self.SCRIPT, json.dumps(self.DOWN), json.dumps(self.INFO)], cwd=ROOT / "app", env={**os.environ, "TVCAST_LANG": lang}, capture_output=True, text=True, check=True).stdout)
 
     def test_english(self):
         down, names, page = self.texts("en"); self.assertEqual(down, [12.5, "1.5 MB/s of 2.5 GB (12.5%)", "Time left: 2 h 05 min · Uploading 3 kB/s · 1 source"])

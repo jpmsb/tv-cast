@@ -3,7 +3,7 @@ import os; os.environ["TVCAST_LANG"] = "en"      # the tests compare English tex
 import sys, threading, time, unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 import pwfocus
 
 
