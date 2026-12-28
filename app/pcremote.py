@@ -192,7 +192,7 @@ class PcControl:
     def __init__(self, on_change=lambda: None):
         self.p = None; self.ready = False; self.error = ""; self.on_change = on_change
         self.lock = threading.Lock(); self.wlock = threading.Lock()   # one for the state and one for writing, which may block
-        self.tv_out = lambda: ""; self.tv_on = lambda: True; self.apps = pcapps.Programs(); self.off = False; self.off_t = -9.0; self.waits = {}; self.n = 0; self.tries = 0        # tv_out: video output of KDE where the TV is
+        self.tv_out = lambda: ""; self.tv_on = lambda: True; self.apps = pcapps.Programs(); self.off = False; self.off_t = -9.0; self.waits = {}; self.n = 0; self.tries = 0; self.f_end = 0.0; self.f_on = False        # tv_out: video output of KDE where the TV is
 
     RETRY = (5, 15, 60)
 
@@ -263,6 +263,26 @@ class PcControl:
     def front(self, i):
         """The window goes to the screen in use: the TV while it shows the computer, otherwise the one of the computer."""
         return self.screen("bring" if self.tv_out() and self.tv_on() else "show", id=i)
+
+    def follow(self, secs=10):
+        """The windows that a command of the terminal opens go to the TV while it shows the computer. Watches for a while and gives up."""
+        if not self.ready or not self.tv_out() or not self.tv_on(): return
+        with self.lock:
+            self.f_end = time.monotonic() + secs
+            if self.f_on: return
+            self.f_on = True
+        def watch():
+            old = None
+            while time.monotonic() < self.f_end and self.ready and self.tv_on():
+                r = self.screen("list")
+                if r["ok"]:
+                    if old is not None:
+                        for w in r["wins"]:
+                            if w["id"] not in old and not w["tv"]: self.screen("bring", id=w["id"])
+                    old = (old or set()) | {w["id"] for w in r["wins"]}
+                time.sleep(0.5)
+            with self.lock: self.f_on = False
+        threading.Thread(target=watch, daemon=True).start()
 
     @staticmethod
     def default(what):
