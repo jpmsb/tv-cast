@@ -54,19 +54,61 @@ class DownloadsTest(unittest.TestCase):
 
     def t(self, **k): return {"id": self.H, "name": "A.Show.S01E02.2160p.WEB.mkv", "progress": 40, "status_code": 3, "download_rate": 1000, "size_bytes": 10**9, **k}
 
-    def test_only_what_is_unfinished(self):
-        d = self.make(self.t(), self.t(progress=100), self.t(status_code=5), self.t(id="../x")); d.read(); self.assertEqual([(x["name"], x["p"], x["rate"], x["eta"], x["off"]) for x in d.out], [("A Show S01E02", 40.0, 1024000, 585, False)])
+    def setUp(self): p = mock.patch("kodidown.free", return_value=10**9); p.start(); self.addCleanup(p.stop)
+
+    def ids(self, *c): return [x * 40 for x in c]
+
+    def test_what_the_list_says(self):
+        d = self.make(self.t(), self.t(progress=100, status_code=4), self.t(progress=100, status_code=5), self.t(status_code=1), self.t(id="../x")); d.read()
+        self.assertEqual([(x["name"], x["kind"], x["p"], x["rate"], x["eta"], x["off"]) for x in d.out][0], ("A Show S01E02", "down", 40.0, 1024000, 585, False)); self.assertEqual([x["kind"] for x in d.out], ["down", "done", "seed", "check"]); self.assertEqual(d.free, 10**9)
 
     def test_paused_from_here_stays_on_the_line_until_resumed(self):
-        d = self.make(self.t()); d.read(); self.ts[0]["status_code"] = 8; self.assertTrue(d.switch(self.H, False)); self.assertEqual((d.out[0]["off"], d.out[0]["held"], d.out[0]["rate"]), (True, True, 0)); self.assertIn("/torrents/pause/" + self.H, self.asked)
-        self.ts[0]["status_code"] = 3; d.switch(self.H, True); self.assertFalse(d.out[0]["held"]); self.assertIn("/torrents/resume/" + self.H, self.asked)
+        d = self.make(self.t()); get = d.get
 
-    def test_unknown_download_is_never_sent(self): d = self.make(self.t()); d.read(); self.assertFalse(d.switch("b" * 40, False)); self.assertFalse(d.switch("../../x", False)); self.assertEqual(self.asked, ["/torrents/list"])
+        def server(w):
+            if "/pause/" in w: self.ts[0]["status_code"] = 8
+            if "/resume/" in w: self.ts[0]["status_code"] = 3
+            return get(w)
+        d.get = server; self.assertEqual(d.act([self.H], "pause"), 1); self.assertEqual((d.out[0]["off"], d.out[0]["held"], d.out[0]["rate"]), (True, True, 0)); self.assertIn("/torrents/pause/" + self.H, self.asked)
+        self.assertEqual(d.act([self.H], "resume"), 1); self.assertFalse(d.out[0]["held"]); self.assertNotIn("/torrents/resume", self.asked)
+
+    def test_resuming_one_with_the_whole_elementum_paused_keeps_the_others_paused(self):
+        d = self.make(self.t(status_code=8), self.t(id="b" * 40, status_code=8), self.t(id="c" * 40, progress=100, status_code=8)); d.act([self.H], "resume")
+        self.assertEqual([w for w in self.asked if w != "/torrents/list"], ["/torrents/resume/" + self.H, "/torrents/pause/" + "b" * 40, "/torrents/resume"])
+
+    def test_resumed_one_still_waiting_does_not_stop_the_others(self):
+        d = self.make(self.t(status_code=8), self.t(id="b" * 40)); d.act([self.H], "resume"); self.assertEqual([w for w in self.asked if w != "/torrents/list"], ["/torrents/resume/" + self.H])
+
+    def test_same_files_are_only_deleted_together(self):
+        two = [self.H, "b" * 40]; d = self.make(self.t(), self.t(id=two[1])); self.assertEqual(d.act([self.H], "kill"), 0); self.assertFalse(any("delete" in w for w in self.asked)); d.act(two, "kill"); self.assertEqual(sum("delete" in w for w in self.asked), 2)
+        self.asked.clear(); self.ts[0]["status_code"] = 9; self.assertEqual(d.act(two, "kill"), 0); self.assertFalse(any("delete" in w for w in self.asked))
+
+    def test_local_file_in_use_and_what_starts_in_the_middle(self):
+        d = self.make(self.t(name="Film"), self.t(id="b" * 40, name="B")); d.read(); self.assertEqual([x["use"] for x in d.shown(["/home/x/Film/a.mkv", ""])], [True, False])
+        d.act([self.H, "b" * 40], "kill", mock.Mock(side_effect=[[], ["file:///x/B/b%20c.mkv"]])); self.assertEqual([w for w in self.asked if "delete" in w], [f"/torrents/delete/{self.H}?torrent=true&files=true"])
+
+    def test_deletion_is_only_counted_when_confirmed(self):
+        d = self.make(self.t()); self.assertEqual(d.act([self.H], "kill"), 0); d.get = mock.Mock(side_effect=[d.get("x"), b"", OSError]); self.assertRaises(OSError, d.act, [self.H], "kill")
+
+    def test_deletes_only_what_was_asked_and_is_not_in_use(self):
+        a, b, c, e = self.ids("a", "b", "c", "e"); d = self.make(self.t(), self.t(id=b, name="Pack"), self.t(id=c, name="C.mkv", status_code=9), self.t(id=e, name="E")); get = d.get
+
+        def server(w):
+            if "/delete/" in w: self.ts = [t for t in self.ts if t["id"] not in w]
+            return get(w)
+        d.get = server; self.assertEqual(d.act([a, b, c, "f" * 40, "../../x"], "kill", lambda: ["http://127.0.0.1:65220/files/Pack/E%201.mkv"]), 1); self.assertEqual([w for w in self.asked if w != "/torrents/list"], [f"/torrents/delete/{a}?torrent=true&files=true"]); self.assertEqual([x["id"] for x in d.out], [b, c, e])
+
+    def test_requests_from_the_phone(self):
+        h = kodinav.NavHub(); h.conn = object(); d = h.down = self.make(self.t(), self.t(id="b" * 40, name="Pack")); d.read(); sent = []; h.tell = lambda **k: sent.append(k) or True; ask = lambda **k: h.command({"cmd": "tor", **k})
+        h.st = {"kind": "play", "gen": 1, "play": {"src": "http://127.0.0.1:65220/files/Pack/a.mkv", "title": "x"}}; self.assertEqual([x["use"] for x in h.delta()[1]["down"]], [False, True]); self.assertNotIn("raw", h.delta()[1]["down"][0])
+        self.assertFalse(ask(ids=["b" * 40], then="kill")["ok"]); self.assertTrue(ask(id=self.H, then="play")["ok"]); self.assertEqual(sent, [{"torrent": self.H}])
+        for bad in ({"ids": self.H, "then": "kill"}, {"ids": [1], "then": "kill"}, {"ids": [self.H], "then": "x"}, {"ids": [], "then": "kill"}, {"id": "c" * 40, "then": "play"}, {"then": "kill"}): self.assertFalse(ask(**bad)["ok"], bad)
+        del h.st["play"]["src"]; self.assertFalse(ask(ids=[self.H], then="kill")["ok"]); self.assertFalse(any("delete" in w for w in self.asked)); h.st["play"] = None; h.casting = lambda: ["/v/A.Show.S01E02.2160p.WEB.mkv"]; self.assertFalse(ask(ids=[self.H], then="kill")["ok"]); h.casting = lambda: (); h.st, st = None, h.st; self.assertFalse(ask(ids=[self.H], then="kill")["ok"]); h.st = st; self.assertFalse(any("delete" in w for w in self.asked)); d.get = mock.Mock(side_effect=OSError); self.assertFalse(ask(ids=[self.H], then="kill")["ok"])
 
     def test_silent_elementum_empties_the_list(self):
         d = self.make(self.t()); d.read()
         def off(w): raise OSError
-        d.get = off; d.read(); self.assertEqual(d.out, [])
+        d.get = off; d.read(); self.assertEqual(len(d.out), 1); d.read(); d.read(); self.assertEqual((d.out, d.free), ([], None))
 
     def test_titles(self):
         import kodidown
