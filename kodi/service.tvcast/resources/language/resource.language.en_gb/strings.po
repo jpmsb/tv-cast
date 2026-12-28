@@ -1,0 +1,381 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: en_gb\n"
+
+msgctxt "#32000"
+msgid "General"
+msgstr ""
+
+msgctxt "#32001"
+msgid "Play videos on the TV"
+msgstr ""
+
+msgctxt "#32002"
+msgid "Needs the TV Cast app open and connected to the TV. Otherwise the video plays in Kodi."
+msgstr "Needs the TV Cast app open and connected to the TV. Works with local files and media from add-ons. Otherwise the video plays in Kodi."
+
+msgctxt "#32010"
+msgid "Opening on the TV…"
+msgstr ""
+
+msgctxt "#32011"
+msgid "Playing on the TV"
+msgstr ""
+
+msgctxt "#32012"
+msgid "Paused on the TV"
+msgstr ""
+
+msgctxt "#32013"
+msgid "OK: pause · Left/Right: 10 s · Up/Down: 1 min · C: options · X: stop"
+msgstr ""
+
+msgctxt "#32014"
+msgid "Subtitles"
+msgstr ""
+
+msgctxt "#32015"
+msgid "Audio"
+msgstr ""
+
+msgctxt "#32016"
+msgid "Continue on this computer"
+msgstr ""
+
+msgctxt "#32017"
+msgid "Stop"
+msgstr ""
+
+msgctxt "#32018"
+msgid "None"
+msgstr ""
+
+msgctxt "#32019"
+msgid "Playing in Kodi"
+msgstr ""
+
+msgctxt "#32020"
+msgid "The TV stopped playing"
+msgstr ""
+
+msgctxt "#32021"
+msgid "TV Cast was closed"
+msgstr ""
+
+msgctxt "#32022"
+msgid "Track"
+msgstr ""
+
+msgctxt "#32023"
+msgid "Download subtitle"
+msgstr ""
+
+msgctxt "#32024"
+msgid "No subtitle service is installed in Kodi. Install one in Add-ons > Install from repository > Subtitles."
+msgstr ""
+
+msgctxt "#32025"
+msgid "This subtitle format cannot be shown on the TV"
+msgstr ""
+
+msgctxt "#32026"
+msgid "Buffering…"
+msgstr ""
+
+msgctxt "#32027"
+msgid "Ends at %s"
+msgstr ""
+
+msgctxt "#32028"
+msgid "Download finished"
+msgstr ""
+
+msgctxt "#32029"
+msgid "%s of %s (%s)"
+msgstr ""
+
+msgctxt "#32030"
+msgid "Time left: %s"
+msgstr ""
+
+msgctxt "#32032"
+msgid "less than 1 min"
+msgstr ""
+
+msgctxt "#32033"
+msgid "more than a day"
+msgstr ""
+
+msgctxt "#32034"
+msgid "."
+msgstr ""
+
+msgctxt "#32036"
+msgid "Sending %s"
+msgstr ""
+
+msgctxt "#32037"
+msgid "%d sources"
+msgstr ""
+
+msgctxt "#32038"
+msgid "1 source"
+msgstr ""
+
+msgctxt "#32039"
+msgid "Show the download progress"
+msgstr ""
+
+msgctxt "#32040"
+msgid "With an Elementum video on the TV, shows here how much was downloaded, the speed and how long is left. To show it on the TV as well when paused, use the settings of the TV Cast app."
+msgstr ""
+
+msgctxt "#32041"
+msgid "Season %s"
+msgstr ""
+
+msgctxt "#32042"
+msgid "TV shows"
+msgstr ""
+
+msgctxt "#32043"
+msgid "Recently released"
+msgstr ""
+
+msgctxt "#32044"
+msgid "Searching for sources"
+msgstr ""
+
+msgctxt "#32045"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "#32046"
+msgid "Preparing the list of sources"
+msgstr ""
+
+msgctxt "#32047"
+msgid "%d result"
+msgstr ""
+
+msgctxt "#32048"
+msgid "%d results"
+msgstr ""
+
+msgctxt "#32049"
+msgid "Searching for sources - %d of %d site"
+msgstr ""
+
+msgctxt "#32050"
+msgid "Searching for sources - %d of %d sites"
+msgstr ""
+
+msgctxt "#32051"
+msgid "%d result so far"
+msgstr ""
+
+msgctxt "#32052"
+msgid "%d results so far"
+msgstr ""
+
+msgctxt "#32053"
+msgid "Asking the sites…"
+msgstr ""
+
+msgctxt "#32054"
+msgid "Still waiting for: %s"
+msgstr ""
+
+msgctxt "#32055"
+msgid "Still waiting for: %s and %d more"
+msgstr ""
+
+msgctxt "#32056"
+msgid "The list changed in Kodi. Try again"
+msgstr ""
+
+msgctxt "#32057"
+msgid "The window changed in Kodi. Try again"
+msgstr ""
+
+msgctxt "#32058"
+msgid "The screen changed in Kodi. Try again"
+msgstr ""
+
+msgctxt "#32059"
+msgid "No text field is open in Kodi"
+msgstr ""
+
+msgctxt "#32060"
+msgid "Stop the video on the TV before leaving this screen"
+msgstr ""
+
+msgctxt "#32061"
+msgid "First close the window that is open in Kodi (Back)"
+msgstr ""
+
+msgctxt "#32062"
+msgid "The search only opens from here with the default Kodi skin"
+msgstr ""
+
+msgctxt "#32063"
+msgid "No video is playing"
+msgstr ""
+
+msgctxt "#32064"
+msgid "Download subtitles · %s"
+msgstr ""
+
+msgctxt "#32065"
+msgid "The file of this video had been deleted and will be downloaded again. Press play once more."
+msgstr ""
+
+msgctxt "#32070"
+msgid "United States"
+msgstr ""
+
+msgctxt "#32071"
+msgid "United Kingdom"
+msgstr ""
+
+msgctxt "#32072"
+msgid "Brazil"
+msgstr ""
+
+msgctxt "#32073"
+msgid "South Korea"
+msgstr ""
+
+msgctxt "#32074"
+msgid "Japan"
+msgstr ""
+
+msgctxt "#32075"
+msgid "France"
+msgstr ""
+
+msgctxt "#32076"
+msgid "Germany"
+msgstr ""
+
+msgctxt "#32077"
+msgid "Spain"
+msgstr ""
+
+msgctxt "#32078"
+msgid "Italy"
+msgstr ""
+
+msgctxt "#32079"
+msgid "Canada"
+msgstr ""
+
+msgctxt "#32080"
+msgid "Australia"
+msgstr ""
+
+msgctxt "#32081"
+msgid "Mexico"
+msgstr ""
+
+msgctxt "#32082"
+msgid "India"
+msgstr ""
+
+msgctxt "#32083"
+msgid "Turkey"
+msgstr ""
+
+msgctxt "#32084"
+msgid "Russia"
+msgstr ""
+
+msgctxt "#32085"
+msgid "Denmark"
+msgstr ""
+
+msgctxt "#32086"
+msgid "Sweden"
+msgstr ""
+
+msgctxt "#32087"
+msgid "Norway"
+msgstr ""
+
+msgctxt "#32088"
+msgid "Finland"
+msgstr ""
+
+msgctxt "#32089"
+msgid "Ireland"
+msgstr ""
+
+msgctxt "#32090"
+msgid "Belgium"
+msgstr ""
+
+msgctxt "#32091"
+msgid "Netherlands"
+msgstr ""
+
+msgctxt "#32092"
+msgid "Poland"
+msgstr ""
+
+msgctxt "#32093"
+msgid "Colombia"
+msgstr ""
+
+msgctxt "#32094"
+msgid "New Zealand"
+msgstr ""
+
+msgctxt "#32095"
+msgid "South Africa"
+msgstr ""
+
+msgctxt "#32096"
+msgid "Austria"
+msgstr ""
+
+msgctxt "#32097"
+msgid "Switzerland"
+msgstr ""
+
+msgctxt "#32098"
+msgid "Greece"
+msgstr ""
+
+msgctxt "#32099"
+msgid "Thailand"
+msgstr ""
+
+msgctxt "#32100"
+msgid "Czech Republic"
+msgstr ""
+
+msgctxt "#32101"
+msgid "Hungary"
+msgstr ""
+
+msgctxt "#32102"
+msgid "Iceland"
+msgstr ""
+
+msgctxt "#32103"
+msgid "Romania"
+msgstr ""
+
+msgctxt "#32104"
+msgid "Stop the video that is playing before opening another one"
+msgstr ""
+
+msgctxt "#32105"
+msgid "Elementum did not answer. Try again in a moment"
+msgstr ""
+
+msgctxt "#32106"
+msgid "The file of this video is no longer on the computer"
+msgstr ""
