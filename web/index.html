@@ -40,7 +40,7 @@ select:focus,input:focus{outline:2px solid var(--ac);outline-offset:0}
 input[type=range]{width:100%;accent-color:var(--ac);height:44px;margin:0;touch-action:pan-y}
 input.sw{appearance:none;-webkit-appearance:none;flex:none;width:51px;height:31px;margin:0;border-radius:16px;background:var(--off);position:relative;cursor:pointer;transition:background .2s}input.sw::after{content:"";position:absolute;left:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgba(0,0,0,.25);transition:transform .2s}input.sw:checked{background:#30b14f}input.sw:checked::after{transform:translateX(20px)}
 .sec{padding:14px;margin-bottom:12px}
-.cap{margin:20px 14px 7px;font-size:13px;font-weight:600;color:var(--soft);letter-spacing:0}.kscr .cap{margin-left:2px}.kscr>.cap:first-child{margin-top:2px}
+.cap{margin:20px 14px 7px;font-size:13px;font-weight:600;color:var(--soft);letter-spacing:0}.kscr .cap{margin-left:2px}.kscr>.cap:first-child,#inp-box .cap:first-child{margin-top:2px}
 .foot,.info{font-size:13px;color:var(--soft);line-height:1.4;margin:8px 2px 0}.info:empty{display:none}.soft{font-size:14px;color:var(--soft)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row.nw{flex-wrap:nowrap}.row>*{flex:1}.row>button{white-space:nowrap;padding:10px 8px}
 /* grouped lists: label on the left, value or arrow on the right */
@@ -257,7 +257,7 @@ body.typing nav,body.typing .now,body.typing .fbar{display:none}
       <div class="dpad" id="dpad"></div>
       <div class="rcb"><div class="clu"><div class="rock" id="rvol"></div><div class="kq" id="pad"></div><div class="rock" id="rch"></div></div>
        <div class="mbar" id="media" role="group" aria-label="Media"></div>
-       <div class="quick" id="ctlq"><button id="scr-tg" aria-pressed="false"></button><button data-sheet="sh-kb" data-ic="kbd">Keyboard</button><button data-sheet="sh-keys" data-ic="keys">More keys</button><button data-sheet="sh-snd" data-ic="input">Sound, HDMI</button></div></div>
+       <div class="quick" id="ctlq"><button id="scr-tg" aria-pressed="false"></button><button data-sheet="sh-kb" data-ic="kbd">Keyboard</button><button data-sheet="sh-keys" data-ic="keys">More keys</button><button data-ic="pc" id="q-pc" class="hide">PC on the TV</button><button data-sheet="sh-snd" data-ic="input" id="q-inp">Inputs</button></div></div>
     </div>
   </section>
 
@@ -351,8 +351,8 @@ body.typing nav,body.typing .now,body.typing .fbar{display:none}
   <div class="kb"><input type="text" id="kb" placeholder="Type here" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send"><button id="kbdel" aria-label="Erase"></button><button id="kbent" aria-label="Enter"></button></div>
   <div class="kbhint"><span class="dot" id="kbdot"></span><span id="kbtxt">Select a text field on the TV and type here.</span></div></div></div>
 <div class="shareov ksheet hide" id="sh-keys" data-t="More keys"><div class="kscr"><h3 class="cap">Menus and channels</h3><div class="numgrid" id="numx"></div><h3 class="cap">Numbers</h3><div class="numgrid" id="numgrid"></div><div class="colors" id="colors"></div></div></div>
-<div class="shareov ksheet hide" id="sh-snd" data-t="Sound, HDMI"><div class="kscr"><div class="fld"><span>Volume</span><b id="voll">0</b></div><input type="range" id="vol" min="0" max="100" aria-label="Volume">
-  <div class="list"><label class="li"><span class="lx">Mute</span><input type="checkbox" class="sw" id="mute"></label><label class="li"><span class="lx">TV input</span><select id="inp"></select></label><label class="li"><span class="lx">Sound output</span><select id="sndout"></select></label></div></div></div>
+<div class="shareov ksheet hide" id="sh-snd" data-t="Inputs, sound"><div class="kscr"><div id="inp-box"><h3 class="cap">TV inputs</h3><div class="list" id="inp"></div><h3 class="cap">Sound</h3></div><div class="fld"><span>Volume</span><b id="voll">0</b></div><input type="range" id="vol" min="0" max="100" aria-label="Volume">
+  <div class="list"><label class="li"><span class="lx">Mute</span><input type="checkbox" class="sw" id="mute"></label><label class="li"><span class="lx">Sound output</span><select id="sndout"></select></label></div></div></div>
 <div class="shareov ksheet hide" id="sh-pad" data-t="Settings"><div class="kscr"><div class="fld"><span>Speed</span><b id="m-sensl">1.5×</b></div><input type="range" id="m-sens" min="5" max="40" value="15" aria-label="Cursor speed">
   <div class="list" style="margin-top:10px"><label class="li"><span class="lx"><span>Invert scrolling</span><small>When off, the page follows your fingers</small></span><input type="checkbox" class="sw" id="m-rinv"></label></div>
   <div class="list pconly" style="margin-top:14px"><label class="li"><span class="lx"><span>Detect text and password fields</span><small>Uses the accessibility service. Reopen the programs that are already open</small></span><input type="checkbox" class="sw" id="pc-pwd"></label></div><h3 class="cap">How to use</h3><div class="info" id="m-help"></div>
@@ -583,7 +583,7 @@ $("#urlb").onclick=()=>{const v=$("#url").value.trim();if(v)act({do:"url",url:v}
 $("#msg").onkeydown=e=>{if(e.key==="Enter")$("#msgb").click()};$("#url").onkeydown=e=>{if(e.key==="Enter")$("#urlb").click()};
 $("#vol").oninput=e=>{$("#voll").textContent=e.target.value;clearTimeout(volT);volT=setTimeout(()=>act({do:"vol",value:+e.target.value}),120)};
 $("#mute").onchange=e=>act({do:"mute",on:e.target.checked});
-$("#inp").onchange=e=>act({do:"input",id:e.target.value});
+async function inputGo(i){buzz();if(i.on||(await act({do:"input",id:i.id})).ok)sheetClose("#sh-snd")}
 $("#conn").onclick=()=>act({do:S&&S.state==="ok"?"disconnect":"connect"});
 $("#go").onclick=()=>act({do:"cast",on:!(S&&S.cast.running)});$("#cast-stop").onclick=()=>act({do:"cast",on:false});
 $("#q").oninput=render_apps;
@@ -960,11 +960,13 @@ function tvRow(){const c=S&&S.state==="ok"&&S.screen,ok=!!(c&&c.pc),on=ok&&c.on,
  const back=on?(vid&&PL.held?tr("Back to the video"):c.back?tr("Back to {name}",{name:c.back}):""):"";
  for(const e of document.querySelectorAll(".topc")){e.classList.toggle("hide",!ok||on&&tvBusy!=="pc");e.disabled=!!tvBusy;e.firstElementChild.textContent=tvBusy?tr("Switching…"):tr("Show the computer on the TV")}
  for(const e of document.querySelectorAll(".tomd")){e.classList.toggle("hide",!back||tvBusy==="pc");e.disabled=!!tvBusy;e.firstElementChild.textContent=tvBusy?tr("Switching…"):back}
+ $("#q-pc").classList.toggle("hide",!ok||on&&tvBusy!=="pc");$("#q-pc").disabled=!!tvBusy;
  if(!ok)return;mTwo();
  const t=on?tr("Computer"):vid?PL.title||tr("Video"):S.fg?S.fg.title:tr("Another screen");if($("#tvrow-t").textContent!==t)$("#tvrow-t").textContent=t;
  b.classList.toggle("hide",on&&!back);b.classList.toggle("primary",!on);b.disabled=!!tvBusy;b.textContent=tvBusy?tr("Switching…"):on?(vid&&PL.held?tr("Back to the video"):back):tr("Show on the TV");b.ariaLabel=on?back:tr("Show the computer on the TV")}
 async function tvShow(x,stay){if(tvBusy)return false;buzz();tvBusy=x;tvRow();const j=await act({do:"screen",show:x},15000);tvBusy=false;if(j.ok&&S.screen)S.screen.on=x==="pc";tvRow();plPoll();
  if(j.ok&&!stay)$(x==="pc"?"#t-pc":"#t-ctl").onclick();return !!j.ok}
+$("#q-pc").onclick=()=>tvShow("pc");
 $("#tvrow-b").onclick=()=>tvShow(S.screen.on?"media":"pc");
 for(const e of document.querySelectorAll(".topc,.tomd"))e.onclick=async()=>{const sh=e.closest(".shareov");if(await tvShow(e.classList.contains("topc")?"pc":"media")&&sh)sheetClose("#"+sh.id)};
 const winApp=a=>{const x=String(a).split(".").pop().replace(/[-_]+/g," ");return x.charAt(0).toUpperCase()+x.slice(1)};
@@ -1154,7 +1156,9 @@ function apply(s){S=s;applyTheme(s.theme);netDraw();const ok=s.state==="ok";
  $("#go").textContent=s.cast.stopping?tr("Ending…"):s.cast.running?tr("Stop casting"):tr("Start casting");$("#go").classList.toggle("stop",s.cast.running);$("#go").disabled=s.cast.stopping;
  tvRow();rxState(s.airrx);elState(s.elem);$("#dl-row").classList.toggle("hide",typeof s.down_tv!=="boolean");if(Date.now()>dlT)$("#dl-tv").checked=!!s.down_tv;$("#castinfo").textContent=$("#castrow-t").textContent=s.cast.info;$("#castrow").classList.toggle("hide",!s.cast.running);$("#cast-stop").disabled=s.cast.stopping;$("#cast-q").textContent=(o.presets||[])[s.settings.preset]||"";kbState(s.kb,s.yt);pcState(s.pc);onState(s.onpower);
  if(document.activeElement!==$("#vol")){$("#vol").value=s.volume;$("#voll").textContent=s.volume}$("#mute").checked=s.mute;
- const k=JSON.stringify(s.inputs);if(k!==$("#inp")._k){$("#inp")._k=k;$("#inp").innerHTML="";s.inputs.forEach(i=>$("#inp").add(new Option(i.label,i.id)))}
+ const k=JSON.stringify(s.inputs);if(k!==$("#inp")._k){const I=$("#inp");I._k=k;I.innerHTML="";$("#inp-box").classList.toggle("hide",!s.inputs.length);
+  for(const i of s.inputs){const b=document.createElement("button"),x=document.createElement("span"),t=document.createElement("span");b.className="li";b.dataset.ic="";x.className="lx";t.textContent=i.label;x.append(t);b.innerHTML=icon(i.pc?"pc":"input");b.append(x);
+   if(i.on){const m=document.createElement("small");m.textContent=tr("On the TV now");x.append(m);b.setAttribute("aria-current","true");b.insertAdjacentHTML("beforeend",icon("ok2"))}b.onclick=()=>inputGo(i);I.append(b)}}
  const ak=JSON.stringify([s.apps,s.fg&&s.fg.id]);if(ak+s.state!==appsKey){appsKey=ak+s.state;render_apps()}}
 let mainEs=null,mainT=0,mainTm=0;addEventListener("pagehide",()=>{clearTimeout(mainTm);if(mainEs)mainEs.close();mainEs=null;if(kes)kes.close();kes=null;kOn=false;clearTimeout(kTm)});addEventListener("pageshow",e=>{if(e.persisted){if(!mainEs)connect();kLink()}});
 function connect(){clearTimeout(mainTm);if(mainEs)mainEs.close();mainT=Date.now();const es=mainEs=new EventSource("/api/events?t="+encodeURIComponent(T));es.addEventListener("ka",()=>{mainT=Date.now()});es.onmessage=e=>{mainT=Date.now();const was=S&&S.state;apply(JSON.parse(e.data));if(S&&S.state==="ok"&&was!=="ok")plPoll()};
