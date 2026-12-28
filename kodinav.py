@@ -37,7 +37,7 @@ def is_media(it): return bool(it and len(it) > 4 and it[4].get("t") and (it[2] o
 
 class NavHub:
     def __init__(self):
-        self.cv = threading.Condition(); self.wl = threading.Lock(); self.watch_l = threading.Lock(); self.conn = None; self.on_open = None; self.listeners = []; self.watchers = 0
+        self.cv = threading.Condition(); self.wl = threading.Lock(); self.watch_l = threading.Lock(); self.conn = None; self.on_open = None; self.casting = lambda: (); self.listeners = []; self.watchers = 0
         self.want = self.steps = None; self.app = "off"; self.mon = None; self.lost = time.monotonic()        # want: "opening" or "closing" and since when, while a request from here is running
         self.st = None; self.g = 0; self.kgen = None; self.items = {}; self.recent = []; self.ver = 0; self.msg = (0, ""); self.arts = {}; self.last = self.pick = None; self.down = kodidown.Downloads(self._down)        # last: item the open window came from, which gives the cover and the name to the menu and the progress
 
@@ -59,6 +59,8 @@ class NavHub:
         finally:
             with self.cv:
                 if self.conn is c: self.conn = None; self.lost = time.monotonic(); self._clear(); self._bump()
+
+    def _paths(self): p = (self.st or {}).get("play"); return [*self.casting(), str(p.get("src") or "") if p else ""]
 
     def _down(self):
         with self.cv: self._bump()
@@ -187,7 +189,7 @@ class NavHub:
             if st and st["kind"] == "progress": st["pg"] = progress(st["body"], st["pct"])
             it = self.last
             if st and it and (st["kind"] == "buttons" or st["kind"] == "progress" and is_media(it) or st["kind"] == "play" and st["play"] and is_media(it) and self._same(it[0], st["play"]["title"])): st["item"] = self._shown(it)
-            return self.ver, {"down": self.down.out, "recent": [[*e[:3], self._shown(["", "", e[3]])[2], *e[4:]] for e in self.recent], "on": self.conn is not None and self.app != "closing", "app": "on" if self.conn is not None and self.app != "closing" else "link" if self.app == "on" else self.app, "g": self.g, "st": st, "items": {i: self._shown(it) for i, (v, it) in self.items.items() if v > ver}, "msg": self.msg}
+            return self.ver, {"down": self.down.shown(self._paths()), "free": self.down.free, "recent": [[*e[:3], self._shown(["", "", e[3]])[2], *e[4:]] for e in self.recent], "on": self.conn is not None and self.app != "closing", "app": "on" if self.conn is not None and self.app != "closing" else "link" if self.app == "on" else self.app, "g": self.g, "st": st, "items": {i: self._shown(it) for i, (v, it) in self.items.items() if v > ver}, "msg": self.msg}
 
     def art(self, key):
         """Path of the image of an item, or '' if there is none yet. The key only exists if Kodi has listed the image."""
@@ -200,14 +202,19 @@ class NavHub:
         if not self.conn or self.app == "closing": return {"ok": False, "error": tr("Kodi is not connected to TV Cast")}
         whole = lambda v, hi: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= hi
         cmd = d.get("cmd"); out = None
-        if cmd == "down" and isinstance(d.get("id"), str) and isinstance(d.get("on"), bool):
-            try: return {"ok": True} if self.down.switch(d["id"], d["on"]) else {"ok": False, "error": tr("That download is no longer in Elementum")}
+        if cmd == "tor" and d.get("then") in ("pause", "resume", "kill") and isinstance(d.get("ids"), list) and all(isinstance(i, str) for i in d["ids"]):
+            play = (self.st or {}).get("play")
+            if d["then"] == "kill" and not self.st: return {"ok": False, "error": tr("Kodi is still answering. Try again in a moment")}
+            if d["then"] == "kill" and play and "src" not in play: return {"ok": False, "error": tr("Stop the video first, or update the TV Cast add-on in Kodi")}
+            try: n = self.down.act(d["ids"], d["then"], self._paths)
             except OSError: return {"ok": False, "error": tr("Elementum did not answer")}
+            return {"ok": True, "n": n} if n else {"ok": False, "error": tr("That torrent is in use, shares its files with another one or is no longer in Elementum")}
         if cmd == "act" and d.get("name") in ACTS: out = {"act": d["name"]}
         elif cmd == "open" and d.get("name") in OPENS: out = {"open": d["name"]}
         elif cmd == "text" and isinstance(d.get("text"), str) and len(d["text"]) <= 500: out = {"text": d["text"], "done": bool(d.get("done"))}
         elif cmd == "seek" and whole(d.get("pos"), 10**6): out = {"seek": d["pos"]}
         elif cmd == "recent" and isinstance(d.get("id"), str) and re.fullmatch("[0-9a-f]{16}", d["id"]) and d.get("then") in ("play", "del"): out = {"recent": d["id"], "then": d["then"]}
+        elif cmd == "tor" and d.get("then") == "play" and any(x["id"] == d.get("id") for x in self.down.out): out = {"torrent": d["id"]}
         elif cmd == "opt" and d.get("name") in OPTS: out = {"opt": d["name"]}
         elif cmd in ("go", "btn", "want", "list", "up"):
             with self.cv:
