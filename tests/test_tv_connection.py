@@ -1,12 +1,14 @@
 """Connection to the TV: a peer that hangs up must raise, never spin."""
-import http.server, os, re, socket, sys, threading, unittest
+import ast, http.server, inspect, os, re, socket, sys, threading, unittest
 from pathlib import Path
 from unittest import mock
 
 os.environ["TVCAST_LANG"] = "en"
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-import tvcast
+import tv, tvcast
+from tv.webos import WebOS
+from tv.ws import WS
 
 
 class HandshakeTest(unittest.TestCase):
@@ -16,7 +18,7 @@ class HandshakeTest(unittest.TestCase):
         def serve(): c, _ = s.accept(); c.recv(4096); c.sendall(reply); c.close()
 
         def run():
-            try: out.append(tvcast.WS("127.0.0.1", s.getsockname()[1]).recv())
+            try: out.append(WS("127.0.0.1", s.getsockname()[1]).recv())
             except OSError as e: out.append(e)
         threading.Thread(target=serve, daemon=True).start(); t = threading.Thread(target=run, daemon=True); t.start(); t.join(3); self.assertFalse(t.is_alive(), "still running"); return out[0]
 
@@ -45,7 +47,7 @@ class AirplayLineTest(unittest.TestCase):
 
 
 class ReplyTest(unittest.TestCase):
-    def setUp(self): self.tv = tvcast.TV("127.0.0.1"); self.tv.ws = mock.Mock()
+    def setUp(self): self.tv = WebOS("127.0.0.1"); self.tv.ws = mock.Mock()
 
     def test_giving_up_drops_only_its_own_reply(self):
         """Another call gets in just before the message of the one that gives up."""
@@ -67,5 +69,51 @@ class ReplyTest(unittest.TestCase):
         self.tv.ws.send.side_effect = OSError
         with self.assertRaises(OSError): self.tv.call("x", None, print)
         self.assertEqual(self.tv.cb, {})
+
+
+class NoticeTest(unittest.TestCase):
+    """What webOS sends becomes the same for every brand."""
+    def setUp(self): self.tv = WebOS("127.0.0.1"); self.tv.ws = mock.Mock(); self.got = []
+
+    def feed(self, watch, *payloads):
+        self.got.clear(); getattr(self.tv, watch)(lambda *a: self.got.append(a if len(a) > 1 else a[0])); cb = list(self.tv.cb.values())[-1][0]
+        for p in payloads: cb(p, None)
+        cb(None, "500"); return self.got
+
+    def test_power(self): self.assertEqual(self.feed("watch_power", {"state": "Active"}, {"state": "Active", "processing": "Request Power Off"}, {"state": "Suspend"}, {"state": "Screen Off"}, {"subscribed": True}), [("on", False), ("on", True), ("off", True), ("other", False), ("", False)])
+    def test_volume(self): self.assertEqual(self.feed("watch_volume", {"volumeStatus": {"volume": 7, "muteStatus": True}}, {"volume": 8, "muted": False}, {"mute": True}), [(7, True), (8, False), (None, True)])
+    def test_keyboard(self): self.assertEqual(self.feed("watch_keyboard", {"subscribed": True}, {"currentWidget": {"focus": True, "contentType": "text"}}, {"currentWidget": None}), [(True, "text"), (False, "")])
+    def test_app(self): self.assertEqual(self.feed("watch_app", {"appId": ""}, {"appId": "netflix"}), ["netflix"])
+    def test_lists(self):
+        self.assertEqual(self.feed("inputs", {"devices": [{"id": "HDMI_1", "label": "PC", "port": 1}, {"id": "HDMI_2"}, {}]}), [[{"id": "HDMI_1", "label": "PC"}, {"id": "HDMI_2", "label": "HDMI_2"}]])
+        self.assertEqual(self.feed("apps", {"launchPoints": [{"id": "a", "title": "A", "icon": "s", "largeIcon": "l"}, {"id": 3}, "x"]}), [[{"id": "a", "title": "A", "icon": "l"}]])
+
+    def test_odd_answers_do_not_end_the_connection(self):
+        for watch, p in (("watch_volume", {"volumeStatus": None}), ("inputs", {"devices": None}), ("apps", {"launchPoints": None}), ("watch_keyboard", {"currentWidget": 3})): self.assertEqual(self.feed(watch, p), [], watch)
+
+    def test_kinds(self):
+        self.assertEqual([WebOS.kind(a) for a in ("com.webos.app.home", "com.webos.app.screensaver", "com.webos.app.hdmi2", "com.webos.app.browser", "airplay", "youtube.leanback.v4", "netflix")], ["home", "home", "hdmi", "browser", "airplay", "youtube", "app"])
+        self.assertEqual([WebOS.port_of(a) for a in ("com.webos.app.hdmi2", "netflix")], [2, 0]); self.assertEqual(WebOS.input_of(2), "HDMI_2")
+
+    def test_errors(self): self.assertEqual(WebOS.explain(TimeoutError("x")), "The TV did not answer."); self.assertIn("external apps", WebOS.explain("401 insufficient permissions"))
+
+    def test_icons_come_only_from_the_tv(self):
+        for u in ("https://example.com/a.png", "file:///etc/passwd"): self.assertRaises(OSError, self.tv.icon, u)
+
+
+class PictureTest(unittest.TestCase):
+    def test_close_requests_share_one_capture_and_a_failure_is_not_repeated(self):
+        t = WebOS("127.0.0.1"); t.capture = mock.Mock(return_value=b"jpg"); self.assertEqual([t.picture(5) for _ in range(3)], [b"jpg"] * 3); t.capture.assert_called_once()
+        t.capture = mock.Mock(side_effect=OSError("no")); self.assertRaises(OSError, t.picture, 0); self.assertRaises(OSError, t.picture, 0); t.capture.assert_called_once()
+
+
+class BrandTest(unittest.TestCase):
+    def test_every_request_by_name_exists_and_takes_its_arguments(self):
+        n = 0
+        for f in ("tvcast_qt.py", "phone.py"):
+            for c in ast.walk(ast.parse((ROOT / f).read_text())):
+                if not isinstance(c, ast.Call) or getattr(c.func, "attr", "") != "ask_tv" or isinstance(c.args[0], ast.Starred): continue
+                n += 1; name = c.args[0].value; self.assertIn(name, tv.TV.__abstractmethods__); inspect.signature(getattr(tv.TV, name)).bind(None, *c.args[1:], cb=None)
+        self.assertGreater(n, 25)
 
 if __name__ == "__main__": unittest.main()
