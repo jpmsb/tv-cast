@@ -217,6 +217,8 @@ def shortcuts(auto):
     entries.APP = str(TARGET / "tvcast_qt.py"); entries.install_launcher()
     first = not isinstance(saved().get("autostart"), bool)          # in an update, an entry the user removed stays removed
     on = ask(tr("Start TV Cast with the computer, hidden in the tray?"), first or entries.start_file().is_file(), auto); entries.set_autostart(on); tvcast.save_cfg(gui={**saved(), "autostart": on})
+    if not isinstance(saved().get("files"), bool):                  # asked once, then the choice lives in the app
+        files = ask(tr("Allow opening and organizing the files of this computer from the phone? Only on phones you authorize. You can change it later in the app"), False, auto); tvcast.save_cfg(gui={**saved(), "files": files})
     COMMAND.parent.mkdir(parents=True, exist_ok=True)
     if COMMAND.is_symlink() or COMMAND.exists() and str(TARGET) not in COMMAND.read_text(errors="replace"): say(tr("{path} belongs to something else and was left alone", path=COMMAND), "!")
     else: COMMAND.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(TARGET / "tvcast_qt.py"))} "$@"\n'); COMMAND.chmod(0o755)
