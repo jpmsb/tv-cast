@@ -43,6 +43,15 @@ class ElementumTest(unittest.TestCase):
         self.assertEqual((self.state(), ep.status()["can"]), ("on", ["undo"])); self.assertIn(b"show_country(item)", (self.root / NAV).read_bytes()); self.assertTrue((self.root / NEW).is_file())
         self.assertEqual((self.root / NAV).stat().st_mode & 0o777, 0o755); ep.run("apply"); self.assertEqual(self.state(), "on"); ep.run("undo"); self.assertEqual(self.files(), before); self.assertEqual(self.state(), "off"); ep.run("undo"); self.assertEqual(self.files(), before)
 
+    def test_the_question_counts_the_seconds(self):
+        f = next(f for f in ep.parse(ep.ours(MAIN).read_bytes()) if f[0].endswith("/rpc.py")); lines = [t.decode() for h in f[2] for t in h[3]]; i = next(n for n, t in enumerate(lines) if "def _count_down" in t); body = []
+        for t in lines[i:]:
+            if body and t.strip() and not t.startswith("        "): break
+            body.append(t[4:])
+        now = [0.0]; gui = mock.Mock(); g = {"time": mock.Mock(time=lambda: now[0]), "xbmcgui": gui}; exec("\n".join(body), g)
+        def wait(s): now[0] += s; return now[0] > 3.5
+        g["_count_down"](None, 3, mock.Mock(wait=wait)); self.assertEqual([c.args for c in gui.Window.return_value.setProperty.call_args_list], [("elementum.seconds", "2"), ("elementum.seconds", "1")]); self.assertNotIn("getControl", "\n".join(lines))
+
     def test_only_one_of_the_addons(self): self.install(ep.IDS[1]); ep.run("apply"); self.assertEqual(self.state(), "on"); self.assertFalse(self.root.exists())
 
     def test_an_update_that_moves_the_lines(self):
