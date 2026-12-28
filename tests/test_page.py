@@ -310,6 +310,23 @@ class DownTest(PageTest):
         self.js("D.down=[X];D.st={...D.st,play:{title:'x',pos:1,dur:9,paused:false,tv:false,buf:false,lvl:0,down:{p:1,rate:1,size:1,up:0,seeds:1,eta:1}}};kApply(D,true)"); self.assertEqual(self.js(line), ""); self.js("D.down=[];kApply(D,true)"); time.sleep(.4); self.assertTrue(self.js("$('#sh-down').classList.contains('hide')"))
 
 
+class ElementumTest(PageTest):
+    for _n in [n for n in dir(PageTest) if n.startswith("test_")]: locals()[_n] = None
+
+    def test_option_in_the_settings(self):
+        put = lambda e: self.js(f"window.E={{...S,elem:{e}}};apply(E)"); buttons = "['#el-do','#el-un'].map(b=>$(b).classList.contains('hide')?'':$(b).textContent).join()"; shut = "$('#sh-elem').classList.contains('hide')"
+        put("null"); self.assertTrue(self.js("$('#el-box').classList.contains('hide')")); self.js("document.querySelector('nav [data-tab=set]').click()")
+        for st, can, text in (("off", "['apply']", "Apply,"), ("on", "['undo']", ",Undo"), ("old", "['apply','undo']", "Update,Undo"), ("other", "[]", ",")):
+            put(f"{{state:'{st}',can:{can},part:false,pt:true}}"); self.assertEqual(self.js(buttons), text); self.assertTrue(self.js("$('#el-s').textContent!==''&&$('#el-t').textContent!==''"), st)
+        put("{state:'off',can:['apply'],part:false,pt:true}"); self.js("sheetOpen('#sh-elem')"); time.sleep(.4); self.shoot("elem"); self.js("sheetClose('#sh-elem')"); time.sleep(.4); self.shoot("set"); self.js("sheetOpen('#sh-elem')"); time.sleep(.4); self.core.reply = {"ok": False, "error": "Full disk"}; self.js("$('#el-do').click()"); self.until("$('#toast').textContent==='Full disk'"); self.assertFalse(self.js(shut)); self.assertFalse(self.js("$('#el-do').disabled"))
+        self.core.reply = {"ok": True, "text": "Applied. Restart Kodi"}; self.js("$('#el-do').click()"); self.until("$('#toast').textContent==='Applied. Restart Kodi'"); self.until(shut); self.assertEqual([c["cmd"] for c in self.core.calls if c.get("do") == "elem"], ["apply", "apply"])
+        put("{state:'on',can:['undo'],part:false,pt:true}"); self.js("sheetOpen('#sh-elem')"); time.sleep(.4); self.js("$('#el-un').click()"); self.until(shut); self.assertEqual(self.core.calls[-1]["cmd"], "undo")
+        self.js("sheetOpen('#sh-elem')"); time.sleep(.4); put("null"); self.until(shut)
+
+    def shoot(self, n):
+        if d := os.environ.get("SHOTS"): Path(d, n + ".png").write_bytes(base64.b64decode(self.cdp("Page.captureScreenshot")["data"]))
+
+
 class RecentTest(PageTest):
     for _n in [n for n in dir(PageTest) if n.startswith("test_")]: locals()[_n] = None
 
