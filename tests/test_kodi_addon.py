@@ -179,6 +179,13 @@ class RecentTest(Base):
         self.s.pl.isPlayingVideo.return_value = False; self.s.mon.abortRequested.return_value = False; self.s.recent.note(dict(self.V, play='plugin://x/a,"b"'), 900, 6000); self.s.go_on("a" * 16, print)
         xbmc.executebuiltin.assert_called_with('PlayMedia("plugin://x/a,\\"b\\"",noresume)')
 
+    def test_opens_a_torrent_of_the_list(self):
+        self.s.pl.isPlayingVideo.return_value = False; self.s.mon.abortRequested.return_value = False; said = []; P = "plugin://plugin.video.elementum/play/x?resume=h1"
+        for to in (P, "", "plugin://other/x"):
+            with mock.patch.object(service.recent, "opener", return_value=to): self.s.open_torrent("h1", said.append)
+        xbmc.executebuiltin.assert_called_once_with('PlayMedia("%s")' % P); self.assertEqual(said, ["32105", "32105"]); self.s.recent.note(dict(self.V, hash="h1"), 900, 6000)
+        with mock.patch.object(self.s, "go_on") as g: self.s.open_torrent("h1", print); g.assert_called_once_with(self.V["id"], print)
+
     def test_elementum_address(self):
         P = "http://127.0.0.1:65220/files/Pack/E%201.mkv"; got = {"/torrents/list": [{"id": "h1", "name": "Pack"}], "/torrents/": {"items": [{"path": "plugin://e/play/x?resume=h1&type=movie"}]}}
         h, play = service.recent.source(P, got.get); self.assertEqual((h, play), ("h1", "plugin://e/play/x?resume=h1&type=movie")); e = {"hash": h, "play": play}
