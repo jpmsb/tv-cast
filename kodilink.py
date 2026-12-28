@@ -73,7 +73,7 @@ def install():
 class KodiLink:
     """`player`: playto.Player. `ready`: a function that returns "" if the TV can play now, or the reason why not."""
     def __init__(self, player, ready):
-        self.player = player; self.ready = ready; self.n = 0; self.path = None; self.nsub = 0; self.srv = None; self.lock = threading.Lock(); self.nav = kodinav.NavHub()
+        self.player = player; self.ready = ready; self.n = 0; self.path = None; self.nsub = 0; self.srv = None; self.lock = threading.Lock(); self.nav = kodinav.NavHub(); self.nav.casting = player.paths
         self.todo = []; self.todo_cv = threading.Condition(); self.worker = None
 
     def start(self):
