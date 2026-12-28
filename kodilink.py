@@ -55,14 +55,18 @@ def remote_url(p):
     return isinstance(p, str) and len(p) <= MAX_URL and p.startswith(("http://", "https://"))
 
 
+def folder(): return Path.home() / ".kodi" / "addons" / ADDON
+
+
 def installed():
     """None if the add-on is not in this Kodi profile, otherwise whether it is the same one that came with the app."""
-    d = Path.home() / ".kodi" / "addons" / ADDON
+    d = folder()
     if not (d / "addon.xml").is_file(): return None
     return all((d / f.relative_to(SRC)).is_file() and (d / f.relative_to(SRC)).read_bytes() == f.read_bytes() for f in SRC.rglob("*") if f.is_file() and "__pycache__" not in f.parts)
 
 def install():
-    d = Path.home() / ".kodi" / "addons" / ADDON
+    d = folder()
+    if d.is_symlink(): raise OSError(tr("{path} is a link to another folder and was left alone", path=d))
     shutil.copytree(SRC, d, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
 
 
