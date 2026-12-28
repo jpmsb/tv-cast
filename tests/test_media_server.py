@@ -1,5 +1,5 @@
 """Media server: long pauses, stuck sources and the position kept when players change."""
-import os, socket, sys, threading, time, types, unittest
+import http.client, os, socket, sys, threading, time, types, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -59,6 +59,20 @@ class StreamTest(unittest.TestCase):
     def test_source_can_be_offered_again_after_a_drop(self):
         src = Shell("head -c 1000 /dev/zero"); tok, c = self.open(src); self.read_all(c); self.ms.drop(tok)
         _, c = self.open(src); self.assertEqual(len(self.read_all(c)), 1000)
+
+
+class GoneTest(unittest.TestCase):
+    def test_expired_address_shows_a_page_only_to_the_browser(self):
+        ms = playto.MediaServer(); ms.start(); self.addCleanup(ms.stop); out = []
+        for method, accept in (("GET", "text/html,application/xhtml+xml"), ("GET", "*/*"), ("HEAD", "text/html"), ("POST", "text/html")):
+            c = http.client.HTTPConnection("127.0.0.1", ms.port, timeout=5); c.request(method, "/" + "a" * 32, headers={"Accept": accept}); r = c.getresponse(); out.append((r.status, b"This video was closed" in r.read())); c.close()
+        self.assertEqual(out, [(200, True), (404, False), (404, False), (404, False)])
+
+    def test_stopped_before_the_tv_opens_the_page(self):
+        for seen, wait in ((0.0, 30), (1.0, 4)):
+            p = playto.Player(lambda: "10.0.0.9", lambda: "10.0.0.2", mock.Mock()); self.addCleanup(p.shutdown); src = playto.ProxySource("http://x/a", "video/mp4"); page = playto.PageSource([], "u"); page.seen = seen; src.sub_tok = p.srv.add(page); p.tok = p.srv.add(src); p.cur = ("web", src, page)
+            with mock.patch.object(playto.threading, "Timer") as t: p.stop()
+            self.assertEqual(t.call_args[0][0], wait); self.assertIn(src.sub_tok, p.srv.items); self.assertEqual(page.post({}), [("stop",)])
 
 
 class FallbackTest(unittest.TestCase):
