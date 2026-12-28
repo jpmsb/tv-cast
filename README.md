@@ -6,6 +6,10 @@ Everything happens on your home network. There is no account, no cloud service a
 
 **For now, only LG TVs with webOS are compatible.** Contributions for other brands are welcome, see [CONTRIBUTING.md][contributing].
 
+## Use of artificial intelligence
+
+Parts of this application, including entire files, were created with artificial intelligence tools.
+
 ## What it does
 
 **Cast the screen.** Mirror the desktop, use the TV as an extra virtual monitor or send a single window, with the sound of the computer. There are three ways to send it:
