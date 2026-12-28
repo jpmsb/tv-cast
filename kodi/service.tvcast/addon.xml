@@ -8,6 +8,6 @@
     <description lang="en_GB">Play any video from Kodi, including local files and media from add-ons, and the TV Cast app sends it to the TV. Kodi becomes the remote control, and local files keep the position and the watched mark.</description>
     <description lang="pt_BR">Ao dar play em um vídeo do Kodi, inclusive de arquivos locais ou de add-ons, o TV Cast envia a mídia para a TV. O Kodi vira o controle e, para arquivos locais, guarda a posição e o "assistido".</description>
     <platform>linux</platform>
-    <license>MIT</license>
+    <license>GPL-3.0-only</license>
   </extension>
 </addon>
