@@ -5,7 +5,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from webcase import WebCase
-import i18n, tvcast, webui
+import i18n, webui
+from tv.ws import WS
 
 CHROME = next(filter(None, map(shutil.which, ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"))), None)
 
@@ -20,7 +21,7 @@ class PageTest(WebCase):
             if f.exists() and f.read_text().count("\n"): break
             time.sleep(.05)
         port = int(f.read_text().split()[0]); t = next(x for x in json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json")) if x["type"] == "page")
-        self.ws = tvcast.WS("127.0.0.1", port, t["webSocketDebuggerUrl"].split(str(port), 1)[1]); self.ws.s.settimeout(15); self.n = 0; self.addCleanup(self.ws.kill); self.cdp("Runtime.enable")
+        self.ws = WS("127.0.0.1", port, t["webSocketDebuggerUrl"].split(str(port), 1)[1]); self.ws.s.settimeout(15); self.n = 0; self.addCleanup(self.ws.kill); self.cdp("Runtime.enable")
         self.cdp("Page.navigate", url=f"http://127.0.0.1:{self.web.port}/?t={self.TOKEN}"); self.until("document.readyState==='complete'&&typeof S!=='undefined'&&!!S&&S.state==='ok'")
 
     def cdp(self, method, **p):
