@@ -365,7 +365,7 @@ body.typing nav,body.typing .now,body.typing .fbar{display:none}
   <div class="list"><label class="li"><span class="lx">Mute</span><input type="checkbox" class="sw" id="mute"></label><label class="li"><span class="lx">Sound output</span><select id="sndout"></select></label></div></div></div>
 <div class="shareov ksheet hide" id="sh-gest" data-t="Gestures"><div class="kscr"><div class="list"><div class="li"><span class="lx"><span>Move the cursor</span><small>Slide 1 finger</small></span></div><div class="li"><span class="lx"><span>Click</span><small>Tap with 1 finger</small></span></div><div class="li pconly"><span class="lx"><span>Right button</span><small>Tap with 2 fingers</small></span></div><div class="li tvonly"><span class="lx"><span>Back</span><small>Tap with 2 fingers</small></span></div><div class="li"><span class="lx"><span>Scroll</span><small>Slide 2 fingers</small></span></div><div class="li pconly"><span class="lx"><span>Enlarge or reduce the page</span><small>Move 2 fingers apart or together</small></span></div><div class="li pconly"><span class="lx"><span>Drag</span><small>Tap, then tap again and slide without releasing</small></span></div></div><div class="info" id="m-help"></div></div></div>
 <div class="shareov ksheet hide" id="sh-pad" data-t="Settings"><div class="kscr"><div class="fld"><span>Speed</span><b id="m-sensl">1.5×</b></div><input type="range" id="m-sens" min="5" max="40" value="15" aria-label="Cursor speed">
-  <div class="list" style="margin-top:10px"><label class="li"><span class="lx"><span>Invert scrolling</span><small>When off, the page follows your fingers</small></span><input type="checkbox" class="sw" id="m-rinv"></label></div>
+  <div class="list" style="margin-top:10px"><label class="li"><span class="lx"><span>Invert scrolling</span><small>When off, the page follows your fingers</small></span><input type="checkbox" class="sw" id="m-rinv"></label><label class="li"><span class="lx">Hide the instructions</span><select id="m-tiph"><option value="0">Right away</option><option value="3">After 3 days of use</option><option value="7">After 7 days of use</option><option value="">Never</option></select></label></div>
   <div class="list pconly" style="margin-top:14px"><label class="li"><span class="lx"><span>Detect text and password fields</span><small>Uses the accessibility service. Reopen the programs that are already open</small></span><input type="checkbox" class="sw" id="pc-pwd"></label></div>
   <h3 class="cap">Point with the phone</h3><div id="gyrosec"><button id="g-btn" style="width:100%">Turn on the gyroscope</button><div class="row hide" id="g-calrow" style="margin-top:8px"><button id="g-cal">Calibrate the axes</button><button id="g-rst">Default</button></div>
   <div class="list hide" id="g-invl" style="margin-top:10px"><label class="li"><span class="lx">Invert horizontal</span><input type="checkbox" class="sw" id="g-ih"></label><label class="li"><span class="lx">Invert vertical</span><input type="checkbox" class="sw" id="g-iv"></label></div>
@@ -693,7 +693,7 @@ pad.addEventListener("touchmove",e=>{e.preventDefault();if(!tt)return;const t=pa
  if(!tt.go){if(tt.moved<5)return;tt.go=true;tt.ct=e.timeStamp;return}                         // the tremor of a tap does not move the cursor
  mMove(dx,dy,mTo==="pc"?mCurve(tt,dx,dy,e.timeStamp):undefined)},{passive:false});
 pad.addEventListener("touchend",e=>{e.preventDefault();if(padT(e).length)return;gHold=false;$("#g-dbg").textContent="";pad.classList.remove("on");mAcc=0;
- if(!gOn){const k="tvtip"+mTo,n=+lsGet(k)||0;if(n<20){lsSet(k,n+1);if(n===19)mTwo()}}      // the gestures were learned: the help leaves the pad and stays in the ? button
+ if(!gOn&&!tipDays().now){lsSet("tvtipd"+mTo,tipDays().n+1+"|"+new Date().toDateString());mTwo()}
  const tap=tt&&!gCal&&!tt.par&&!tt.z&&tt.g!=="z"&&tt.moved<10&&Date.now()-tt.t0<350,c=tt&&tt.max>=2?"back":"left";
  if(tt&&!tap&&tt.max>=2&&tt.g!=="z"&&mTo==="pc"&&!gOn&&performance.now()-tt.vt<120)mFling(tt.vx*rInv,tt.vy*rInv);
  if(tt&&tt.drag){mUp();if(tap)mClick(c)}                                  // two quick taps are a double click; otherwise it is the end of the drag
@@ -722,8 +722,12 @@ const gInv={h:lsGet("tvgih")==="1",v:lsGet("tvgiv")==="1"};
 $("#g-ih").checked=gInv.h;$("#g-iv").checked=gInv.v;
 $("#g-ih").onchange=e=>{gInv.h=e.target.checked;lsSet("tvgih",gInv.h?1:0)};
 $("#g-iv").onchange=e=>{gInv.v=e.target.checked;lsSet("tvgiv",gInv.v?1:0)};
+// the help leaves the pad after some days of use, counted apart for the TV and the computer, and stays in the ? button
+function tipDays(){const [n,d]=(lsGet("tvtipd"+mTo)||"").split("|"),now=d===new Date().toDateString();return {n:+n||0,now}}
+function tipOld(){const h=lsGet("tvtiph")??"3",{n,now}=tipDays();return h!==""&&n-now>=+h}
+$("#m-tiph").value=lsGet("tvtiph")??"3";$("#m-tiph").onchange=e=>{lsSet("tvtiph",e.target.value);mTwo()};
 // the touchpad text changes with the gyroscope, so this part may not exist
-function mTwo(){const e=$("#m-two");if(e)e.textContent=mTo==="pc"?tr("right button"):tr("Back");const o=$("#m-where"),known=(+lsGet("tvtip"+mTo)||0)>=20;pad.classList.toggle("known",known);if(o)o.textContent=mTo==="pc"&&S&&S.screen&&S.screen.pc&&!S.screen.on?tr("The cursor is on the laptop screen"):known?"":tr("Touchpad")}
+function mTwo(){const e=$("#m-two");if(e)e.textContent=mTo==="pc"?tr("right button"):tr("Back");const o=$("#m-where"),known=tipOld();pad.classList.toggle("known",known);if(o)o.textContent=mTo==="pc"&&S&&S.screen&&S.screen.pc&&!S.screen.on?tr("The cursor is on the laptop screen"):known?"":tr("Touchpad")}
 function gUi(){const sec=window.isSecureContext;
  $("#g-btn").textContent=!sec?tr("Open the secure version (HTTPS)"):gOn?tr("Turn off the gyroscope"):tr("Turn on the gyroscope");
  $("#g-info").textContent=!sec?tr("The browser only allows the motion sensors on secure pages. The secure version uses the certificate of the app itself: accept the security warning the first time."):
