@@ -1,10 +1,11 @@
 """AirPlay receiver of the PC: iPhone, iPad and Mac can mirror the screen and play audio and YouTube videos on this computer.
 Uses UxPlay, a separate program: first airplay-rx/uxplay, built here, then the one in PATH."""
-import os, re, shutil, signal, subprocess, threading, time
+import os, re, shutil, signal, socket, subprocess, threading, time
 from pathlib import Path
 from i18n import tr
 
 HERE = Path(__file__).resolve().parent
+PORT = 7100
 LOCAL_BIN = HERE / "airplay-rx" / "uxplay"
 REGISTER = Path.home() / ".config" / "tvcast-uxplay.register"
 
@@ -12,6 +13,18 @@ REGISTER = Path.home() / ".config" / "tvcast-uxplay.register"
 def find_bin():
     if LOCAL_BIN.exists() and os.access(LOCAL_BIN, os.X_OK): return str(LOCAL_BIN)
     return shutil.which("uxplay")
+
+
+def free(port, n):
+    """Whether `n` ports in a row are free, in TCP and in UDP."""
+    try:
+        for p in range(port, port + n):
+            for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+                with socket.socket(socket.AF_INET, kind) as s:
+                    if kind == socket.SOCK_STREAM: s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)          # connections just closed do not count
+                    s.bind(("", p))
+        return True
+    except OSError: return False
 
 
 def audio_sinks():
@@ -40,6 +53,7 @@ def clean(o):
 def build_cmd(binary, o):
     o = clean(o)
     cmd = [binary, "-n", o["name"], "-nh", "-d", "1", "-fps", str(o["fps"])]
+    if free(PORT, 3): cmd += ["-p", str(PORT)]              # known ports, for those who use a firewall
     if o["pin"]: cmd += ["-pin", o["pin"]]                  # fixed PIN of 4 digits
     if o["reg"]: REGISTER.parent.mkdir(parents=True, exist_ok=True); cmd += ["-reg", str(REGISTER)]     # paired devices do not need the PIN again
     if o["fs"]: cmd.append("-fs")
