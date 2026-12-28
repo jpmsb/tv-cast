@@ -285,9 +285,13 @@ class PcKeyboardTest(PageTest):
     def test_computer_power_only_while_controlling_it(self):
         shown = "!$('#pw-pc').classList.contains('hide')"; self.js("setTarget('pc');document.querySelector('nav [data-tab=kodi]').click();$('#h-pw').click()"); self.assertFalse(self.js(shown))
 
-    def test_gesture_help_leaves_after_it_is_learned(self):
-        self.js("setTarget('pc');document.querySelector('nav [data-tab=mouse]').click();lsSet('tvtippc',19)"); tip = "getComputedStyle($('#m-tip')).display"; self.assertNotEqual(self.js(tip), "none")
-        self.js("for(const t of ['touchstart','touchend']){const o=new Touch({identifier:1,target:pad,clientX:99,clientY:300});pad.dispatchEvent(new TouchEvent(t,{cancelable:true,bubbles:true,touches:t==='touchstart'?[o]:[],targetTouches:t==='touchstart'?[o]:[],changedTouches:[o]}))}"); self.assertEqual(self.js(tip), "none")
+    def test_gesture_help_leaves_after_some_days_of_use(self):
+        shown = lambda: self.js("getComputedStyle($('#m-tip')).display") != "none"; days = lambda n, d="'x'": self.js(f"lsSet('tvtipdpc','{n}|'+{d});mTwo()"); pick = lambda v: self.js(f"$('#m-tiph').value='{v}';$('#m-tiph').onchange({{target:$('#m-tiph')}})")
+        touch = "for(const t of ['touchstart','touchend']){const o=new Touch({identifier:1,target:pad,clientX:99,clientY:300});pad.dispatchEvent(new TouchEvent(t,{cancelable:true,bubbles:true,touches:t==='touchstart'?[o]:[],targetTouches:t==='touchstart'?[o]:[],changedTouches:[o]}))}"
+        self.js("setTarget('pc');document.querySelector('nav [data-tab=mouse]').click()"); self.assertTrue(shown()); days(2)
+        for _ in range(3): self.js(touch)
+        self.assertEqual(self.js("tipDays()"), {"n": 3, "now": True}); self.assertTrue(shown()); days(3); self.assertFalse(shown()); self.js("setTarget('tv')"); self.assertTrue(shown()); self.js("setTarget('pc')"); self.assertFalse(shown())
+        for v, d, ok in (("7", 6, True), ("7", 7, False), ("", 99, True), ("0", 0, False)): pick(v); days(d); self.assertEqual(shown(), ok, (v, d))
         self.js("$('#m-q').click()"); rows = "[...document.querySelectorAll('#sh-gest .li')].filter(e=>e.offsetParent).map(e=>e.querySelector('.lx span').textContent)"
         self.assertEqual(self.js(rows), ["Move the cursor", "Click", "Right button", "Scroll", "Enlarge or reduce the page", "Drag"]); self.js("setTarget('tv')"); self.assertEqual(self.js(rows), ["Move the cursor", "Click", "Back", "Scroll"])
 
