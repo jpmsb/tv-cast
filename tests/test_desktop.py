@@ -10,7 +10,7 @@ from PyQt6.QtCore import QObject, QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QLineEdit, QVBoxLayout
-import tvcast_qt as qt
+import entries, tvcast_qt as qt
 
 app = QApplication.instance() or QApplication([])
 
@@ -78,11 +78,11 @@ class ReceiveTest(unittest.TestCase):
 class AutostartTest(unittest.TestCase):
     def test_only_an_existing_entry_is_updated(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(qt.Path, "home", return_value=Path(d)):
-            f = Path(d) / ".config/autostart" / f"{qt.APP_ID}.desktop"; qt.fix_autostart(); self.assertFalse(f.exists()); f.parent.mkdir(parents=True); f.write_text("old"); qt.fix_autostart(); self.assertEqual(f.read_text(), qt.desktop_entry(True))
+            f = Path(d) / ".config/autostart" / f"{qt.APP_ID}.desktop"; qt.fix_autostart(); self.assertFalse(f.exists()); f.parent.mkdir(parents=True); f.write_text("old"); qt.fix_autostart(); self.assertEqual(f.read_text(), entries.desktop_entry(True))
 
     def test_entry_is_valid_with_unusual_paths(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(qt, "HERE", '/a b/100%/"$x'):
-            f = Path(d) / "t.desktop"; f.write_text(qt.desktop_entry(True)); r = subprocess.run(["desktop-file-validate", f], capture_output=True, text=True); self.assertNotIn("error", r.stdout, r.stdout)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(entries, "APP", '/a b/100%/"$x/tvcast_qt.py'):
+            f = Path(d) / "t.desktop"; f.write_text(entries.desktop_entry(True)); r = subprocess.run(["desktop-file-validate", f], capture_output=True, text=True); self.assertNotIn("error", r.stdout, r.stdout)
 
 
 class AccessibilityTest(unittest.TestCase):
