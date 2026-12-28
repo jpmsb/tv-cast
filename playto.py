@@ -10,7 +10,7 @@ Play, pause, stop and position go through SOAP/UPnP. For the volume use SSAP: th
 import os, re, json, select, html, hashlib, unicodedata, time, uuid, socket, shutil, threading, subprocess, mimetypes, ipaddress, http.client, http.server, socketserver
 import urllib.request, urllib.parse, urllib.error
 from pathlib import Path
-import i18n
+import i18n, tvcast
 from i18n import tr, trn
 
 OWN = i18n.LANG.split("-")[0].lower()       # language of the app without the region
@@ -572,7 +572,11 @@ class MediaServer:
 
         class Srv(socketserver.ThreadingMixIn, http.server.HTTPServer):
             daemon_threads = True; allow_reuse_address = True; request_queue_size = 16
-        self.srv = Srv(("0.0.0.0", 0), H); self.port = self.srv.server_address[1]
+        for port in (*range(8770, 8780), 0):                 # a known range, for those who use a firewall
+            try: self.srv = Srv(("0.0.0.0", port), H); break
+            except OSError:
+                if not port: raise
+        self.port = self.srv.server_address[1]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
     def add(self, src):
@@ -616,7 +620,7 @@ class Dlna:
 
     def _discover(self):
         """Finds the MediaRenderer of the TV by SSDP, filtering by its IP, since the network may have other receivers."""
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(1.0)
+        s = tvcast.search_socket(1.0)
         msg = ('M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\n'
                'ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n').encode()
         loc = None
