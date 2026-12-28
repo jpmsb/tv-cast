@@ -21,11 +21,18 @@ class RunningTest(unittest.TestCase):
                 for p in ps: p.kill(); p.wait(); p.stdout.close()
 
 
+class RunsTest(unittest.TestCase):
+    def test_other_processor_and_missing_library(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "x"; f.write_bytes(Path("/bin/true").read_bytes()); f.chmod(0o755); self.assertTrue(ins.runs(f))
+            b = bytearray(f.read_bytes()); b[18:20] = b"\x00\x99"; f.write_bytes(b); self.assertFalse(ins.runs(f)); f.write_bytes(Path("/bin/true").read_bytes().replace(b"libc.so.6", b"libq.so.6")); self.assertFalse(ins.runs(f))
+
+
 class InstallerTest(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); self.home = h = Path(d.name); self.src = h / "download"; self.target = h / ".local/share/tvcast"; self.built = []; self.answers = {}
         for f in ("tvcast_qt.py", "installer.py", "web/index.html", "kodi/a.py", "kodi/addon.xml", "kodi/__pycache__/a.pyc", *(f"{p}/{n}" for p, v in ins.PARTS.items() for n in v[1])): (self.src / f).parent.mkdir(parents=True, exist_ok=True); (self.src / f).write_text("1")
-        for o, k, v in ((ins, "SRC", self.src), (ins, "TARGET", self.target), (ins, "NEW", self.target.with_name(".tvcast-new")), (ins, "OLD", self.target.with_name(".tvcast-old")), (ins, "elsewhere", lambda: False), (ins, "COMMAND", h / ".local/bin/tvcast"), (ins, "CONFIG", [h / ".config/tvcast.json"]), (tvcast, "CFG", h / ".config/tvcast.json"), (elempatch, "KODI", h / ".kodi"), (ins, "check", lambda: True), (ins, "firewall", lambda: None), (ins, "running", lambda installed=True: []),
+        for o, k, v in ((ins, "SRC", self.src), (ins, "TARGET", self.target), (ins, "NEW", self.target.with_name(".tvcast-new")), (ins, "OLD", self.target.with_name(".tvcast-old")), (ins, "elsewhere", lambda: False), (ins, "COMMAND", h / ".local/bin/tvcast"), (ins, "CONFIG", [h / ".config/tvcast.json"]), (tvcast, "CFG", h / ".config/tvcast.json"), (elempatch, "KODI", h / ".kodi"), (ins, "check", lambda: True), (ins, "firewall", lambda: None), (ins, "runs", lambda f: True), (ins, "running", lambda installed=True: []),
                         (ins, "command", lambda *n: "uxplay" not in n), (ins, "ask", lambda text, default, auto=False: next((v for k, v in self.answers.items() if k in text), default)), (ins.Path, "home", lambda: h), (ins.subprocess, "run", self.build), (ins.subprocess, "Popen", mock.Mock()), (ins.kodilink, "SRC", self.src / "kodi")):
             p = mock.patch.object(o, k, v); p.start(); self.addCleanup(p.stop)
         self.args = argparse.Namespace(yes=True, check=False)
@@ -84,6 +91,12 @@ class InstallerTest(unittest.TestCase):
 
     def test_old_binary_in_the_download_is_not_trusted(self):
         b = self.src / "rtc/tvcast-rtc"; b.write_text("old"); os.utime(b, (1, 1)); self.go(); self.assertEqual(self.built, ["rtc"]); self.assertEqual((self.target / "rtc/tvcast-rtc").read_text(), "binary")
+
+    def test_ready_programs_come_with_the_package_unless_they_do_not_run_here(self):
+        for p, (name, *_) in ins.PARTS.items(): (self.src / p / name).write_text("ready"); (self.src / p / (name + ".sources")).write_text(ins.sources(self.src, p)); (self.src / p / f"LICENSE.{name}").write_text("L")
+        self.go(); self.assertEqual(self.built, []); self.assertEqual({(self.target / p / v[0]).read_text() for p, v in ins.PARTS.items()}, {"ready"}); self.assertTrue((self.target / "airplay-rx/LICENSE.uxplay").exists())
+        with mock.patch.object(ins, "runs", lambda f: "airplay-rx" not in str(f)): self.go()
+        self.assertEqual(self.built, []); self.assertFalse((self.target / "airplay-rx/uxplay").exists()); self.assertTrue((self.target / "airplay/doubletake").exists())
 
     def test_failure_opens_the_app_again(self):
         self.go(); ins.subprocess.Popen.reset_mock()
