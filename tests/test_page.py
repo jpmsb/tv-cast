@@ -1,0 +1,329 @@
+"""The phone page in a real browser. Needs Google Chrome or Chromium."""
+import base64, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest, urllib.request
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from webcase import WebCase
+import i18n, tvcast, webui
+
+CHROME = next(filter(None, map(shutil.which, ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"))), None)
+
+
+@unittest.skipUnless(CHROME, "no Chrome")
+class PageTest(WebCase):
+    def setUp(self):
+        super().setUp(); prof = self.tmp / "chrome"
+        self.b = subprocess.Popen([CHROME, "--headless=new", "--remote-debugging-port=0", "--remote-allow-origins=*", f"--user-data-dir={prof}", "--no-first-run", "--disable-gpu", "--window-size=390,844", "about:blank"], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        self.addCleanup(self.b.wait); self.addCleanup(self.b.terminate); f = prof / "DevToolsActivePort"
+        for _ in range(200):
+            if f.exists() and f.read_text().count("\n"): break
+            time.sleep(.05)
+        port = int(f.read_text().split()[0]); t = next(x for x in json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json")) if x["type"] == "page")
+        self.ws = tvcast.WS("127.0.0.1", port, t["webSocketDebuggerUrl"].split(str(port), 1)[1]); self.ws.s.settimeout(15); self.n = 0; self.addCleanup(self.ws.kill); self.cdp("Runtime.enable")
+        self.cdp("Page.navigate", url=f"http://127.0.0.1:{self.web.port}/?t={self.TOKEN}"); self.until("document.readyState==='complete'&&typeof S!=='undefined'&&!!S&&S.state==='ok'")
+
+    def cdp(self, method, **p):
+        self.n += 1; self.ws.send({"id": self.n, "method": method, "params": p})
+        while True:
+            r = self.ws.recv()
+            if r.get("method") == "Runtime.exceptionThrown": self.fail(r["params"]["exceptionDetails"].get("exception", {}).get("description", "page error"))
+            if r.get("id") == self.n: return r.get("result", {})
+
+    def js(self, code):
+        r = self.cdp("Runtime.evaluate", expression=code, awaitPromise=True, returnByValue=True)
+        if "exceptionDetails" in r: self.fail(r["exceptionDetails"].get("exception", {}).get("description"))
+        return r["result"].get("value")
+
+    def until(self, code, s=8):
+        end = time.time() + s
+        while time.time() < end:
+            if self.js(code): return
+            time.sleep(.1)
+        self.fail("never true: " + code)
+
+    def test_failures_are_not_covered_by_success(self):
+        self.core.reply = {"ok": False, "error": "refused"}; self.js("kodiCmd('to_kodi','done')"); self.assertEqual(self.js("$('#toast').textContent"), "refused")
+        self.js("$('#play-sub').innerHTML='<option value=1>x</option>';$('#play-sub').onchange()"); self.assertEqual(self.js("$('#toast').textContent"), "refused")
+        self.core.reply = {"ok": True}; self.js("kodiCmd('to_kodi','done')"); self.assertEqual(self.js("$('#toast').textContent"), "done")
+
+    def test_long_text_is_split(self):
+        self.js("$('#kb').value='é'.repeat(449)+'😀';kbDiff();kbQ"); self.js("$('#kb').value='';kbDiff();kbQ"); t = [c for c in self.core.calls if c.get("do") == "text"]
+        self.assertEqual([len(c.get("insert", "")) for c in t], [200, 200, 50, 0, 0, 0]); self.assertEqual([c.get("delete", 0) for c in t], [0, 0, 0, 200, 200, 50])
+        self.core.calls.clear(); self.js("$('#kb').value='abc';kbDiff();$('#kb').value='abd';kbDiff();kbQ"); self.assertEqual([(c["delete"], c["insert"]) for c in self.core.calls if c.get("do") == "text"], [(0, "abc"), (1, "d")])
+
+    def test_silent_connections_are_replaced(self):
+        n = self.core.snapshots; self.js("window.old=mainEs;mainT=Date.now()-60000;0"); self.until("mainEs!==old&&Date.now()-mainT<9000"); time.sleep(.5); self.assertGreater(self.core.snapshots, n)
+
+    def test_reconnects_once_after_the_server_comes_back(self):
+        self.js("mainEs.onerror()"); self.assertTrue(self.js("mainEs===null&&$('#dot').className.includes('err')")); self.until("!!mainEs&&!$('#dot').className.includes('err')", 6)
+
+    def test_failed_list_request_is_tried_again(self):
+        self.core.reply = {"ok": False}; self.js("kG='g';kSt={kind:'list',n:5,cur:0,btns:[]};kIt={};kAsk.clear();kDraw()"); time.sleep(.3); w = lambda: sum(c.get("cmd") == "want" for c in self.core.calls); self.assertEqual(w(), 1); time.sleep(3.3); self.assertEqual(w(), 2)
+
+    def test_screen_lock_is_released_when_live_view_ends(self):
+        self.js("window.held=0;Object.defineProperty(navigator,'wakeLock',{value:{request:async()=>{await new Promise(r=>setTimeout(r,150));held++;return{addEventListener(){},release:async()=>{held--}}}}});0")
+        self.js("scrLive=true;wake()"); self.assertEqual(self.js("held"), 1); self.js("scrLoop()"); self.until("held===0&&!scrLive", 3)
+        self.js("(async()=>{scrLive=true;const p=wake();scrLive=false;await wake();await p;await new Promise(r=>setTimeout(r,300))})()"); self.assertEqual(self.js("held"), 0)
+
+    def test_touchpad_leaves_a_dead_connection(self):
+        self.js("mTo='tv';mwsOpen()"); self.until("!!mws&&mws.readyState===1"); self.js("mMove(20,20)"); self.until("mEs>0&&mEt===0")
+        self.js("window.dead=mws;mEt=performance.now()-3000;mMove(20,20)"); self.assertTrue(self.js("mws!==dead&&!mq.dx")); time.sleep(.7); self.js("mMove(20,20)"); self.until("!!mws&&mws.readyState===1"); self.assertNotIn("echo", [k for c in self.core.calls for k in c])
+
+    def files(self, names=("b.txt", "a.txt")):
+        """Opens a folder on the Files tab with the answers given by the page itself, since the server only accepts files by HTTPS."""
+        self.js("""window.asked=[];window.hold={};window.reply={home:{ok:true,places:[{name:"Home",path:"/h",ic:"home"}],drives:[],trash:0}};window.items=%s;window._fetch=fetch;fetch=async(u,o)=>{const d=o&&o.body?JSON.parse(o.body):{};if(d.do!=="files")return _fetch(u,o);asked.push(d);if(hold[d.cmd])await hold[d.cmd];
+            const r=d.cmd in reply?reply[d.cmd]:{ok:true,path:d.p,crumbs:[{name:"Home",path:"/h"},{name:"Docs",path:d.p}],items:items.map(x=>({...x})),more:false,write:true};if(r===null)throw new TypeError("offline");return new Response(JSON.stringify(r))};
+            fBlocked=()=>false;document.querySelector("nav button[data-tab=files]").click();0""" % json.dumps([{"n": n, "k": "dir" if "." not in n[-5:] else "text", "s": 5, "m": 1700000000} for n in names]))
+        self.until("fOk"); self.js("fLoad('/h/docs')"); self.assertEqual(self.js("fP+' '+$('#f-list').children.length"), f"/h/docs {len(names)}")
+
+    def test_failed_file_search_restores_the_heading(self):
+        self.files(); before = self.js("$('#f-sub').textContent"); self.js("reply.find={ok:false,error:'refused'};$('#f-q').value='x';fFind()"); self.assertEqual(self.js("$('#f-sub').textContent"), before)
+
+    def test_opening_a_folder_cancels_the_typed_search(self):
+        self.files(); self.js("hold.list=new Promise(r=>window.free=r);$('#f-q').value='x';$('#f-q').oninput();fLoad('/h/other','push');0"); time.sleep(.6); self.js("free()"); self.until("fP==='/h/other'", 3); self.assertEqual(self.js("asked.filter(d=>d.cmd==='find').length"), 0)
+
+    def test_unchanged_folder_is_not_redrawn(self):
+        self.files(); row = "$('#f-list').children[0]"; self.js(f"window.row={row};fLoad(fP,'keep')"); self.assertTrue(self.js(f"row==={row}")); self.assertEqual(self.js("row._x.n"), "a.txt")
+        self.js("items[1].s=9;fLoad(fP,'keep')"); self.assertFalse(self.js(f"row==={row}")); self.assertIn("9 B", self.js(f"{row}.textContent"))
+        self.js("reply.find={ok:true,items:[],more:false};$('#f-q').value='x';fFind()"); self.assertEqual(self.js("fIt.length"), 0); self.js("$('#f-q').value='';fLoad(fP,'keep')"); self.assertEqual(self.js("$('#f-list').children.length"), 2)
+
+    def test_file_task_cancelled_offline_is_cancelled_later(self):
+        self.files(); self.js("reply.job=null;fJob({id:7,state:'run',op:'copy',n:1,done:0,total:9,name:'a'},fP);fTask.stop();0"); time.sleep(.3); self.assertTrue(self.js("$('#jserr')===null||$('#jserr').classList.contains('hide')||!$('#jserr').offsetHeight"))
+        self.js("asked.length=0;reply.job={ok:true,job:{id:7,state:'cancel',op:'copy',n:1,done:0,total:9}};0"); self.until("fTask===null", 4); self.assertTrue(self.js("asked.find(d=>d.cmd==='job').cancel"))
+
+    def test_renaming_a_folder_selects_the_whole_name(self):
+        self.files(("Project v1.5 final", "notes.txt")); part = "$('#f-name').value.slice($('#f-name').selectionStart,$('#f-name').selectionEnd)"
+        for i, want in ((0, "Project v1.5 final"), (1, "notes")): self.js(f"window.x=fIt[{i}];fOpen(x);fAskName('Rename',x.n,'Save',()=>0)"); self.assertEqual(self.js(part), want); self.js("sheetClose('#sh-fname')"); time.sleep(.3)
+
+    def test_text_for_kodi_is_sent_in_order(self):
+        sent = lambda: [(c["text"], c["done"]) for c in self.core.calls if c.get("cmd") == "text"]; gate = threading.Event(); self.addCleanup(gate.set); take = self.core.take
+        def slow(d): r = take(d); gate.wait(5); return r
+        self.core.kodi_action = slow; put = "$('#k-in').value='%s';kSendText(%s);"; self.js(put % ("m", "false") + put % ("ma", "false") + put % ("mat", "false") + put % ("matrix", "true") + put % ("late", "false") + "0"); time.sleep(.4); self.assertEqual(sent(), [("m", False)])
+        gate.set(); self.until("kTxP===null"); self.assertEqual(sent(), [("m", False), ("matrix", True)])
+        gate.clear(); self.core.calls.clear(); self.js(put % ("a", "false") + put % ("b", "false") + "kApply({on:true,g:99,msg:[0,''],items:{},st:null,app:'on'});0"); gate.set(); self.until("kTxP===null"); self.assertEqual(sent(), [("a", False)])
+
+    def test_apps_are_built_only_when_shown(self):
+        self.js("apply({...S,apps:[{id:'x',title:'One'},{id:'y',title:'Two'}],fg:{id:'y',title:'Two'}})"); count = "document.querySelectorAll('#apps .app').length"; self.assertEqual(self.js(count), 0); self.assertEqual(self.js("$('#fg-t').textContent"), "Two")
+        self.js("document.querySelector('nav button[data-tab=apps]').click()"); self.assertEqual(self.js(count), 2); self.assertEqual(self.js("$('#apps .fg').textContent"), "Two"); self.js("apply({...S,apps:S.apps.slice(1)})"); self.assertEqual(self.js(count), 1)
+
+    def test_page_works_with_storage_blocked(self):
+        self.cdp("Page.enable"); self.cdp("Page.addScriptToEvaluateOnNewDocument", source="window.fresh=1;for(const k of ['localStorage','sessionStorage'])Object.defineProperty(window,k,{get(){throw new DOMException('blocked','SecurityError')}})")
+        self.cdp("Page.navigate", url=f"http://127.0.0.1:{self.web.port}/?t={self.TOKEN}&again=1"); self.until("window.fresh===1&&window.__s==='ready'&&!!S&&S.state==='ok'"); self.js("$('#k-view').onclick()")
+
+    def test_page_in_portuguese(self):
+        with mock.patch.object(i18n, "LANG", "pt-BR"): self.cdp("Page.navigate", url=f"http://127.0.0.1:{self.web.port}/?t={self.TOKEN}&again=1"); self.until("window.__s==='ready'&&LANG==='pt-BR'&&!!S&&S.state==='ok'")
+        self.assertEqual(self.js("[$('#h-net b').textContent,$('#sh-kb').getAttribute('aria-label'),$('#kb').placeholder,$('#m-sensl').textContent,fN2(1),fN2(2),fSz(1500000),tr('{n} item',{n:'{n}'})]"), ["TV LG", "Escrever na TV", "Digite aqui", "1,5×", "1 item", "2 itens", "1,5 MB", "{n} item"])
+
+    def test_every_text_has_a_translation(self):
+        page = (webui.WEB_DIR / "index.html").read_text(); body, code = page.split("<body>", 1)[1].split("<script>", 1); used = set(re.findall(r'\btr\("([^"]+)"', code)) | {t for p in re.findall(r'\btrn\("([^"]+)","([^"]+)"', code) for t in p}
+        static = {t.strip() for t in re.findall(r">([^<>]+)<", re.sub(r"<!--.*?-->", "", body))} | set(re.findall(r'\b(?:title|aria-label|placeholder|data-t|alt)="([^"]+)"', body)); have = i18n.texts("pt-BR", "web")
+        self.assertEqual({t for t in static if re.search(r"[a-z]{2}", t)} - set(have) - {"Enter", "Esc"}, set()); self.assertEqual(used - set(have), set()); self.assertEqual(set(have) - used - static, set())
+        fields = lambda t: sorted(re.findall(r"\{(\w+)\}", t)); self.assertEqual([k for k, v in have.items() if fields(k) != fields(v)], [])
+
+
+class PcKeyboardTest(PageTest):
+    """Keys sent to the computer. The real page only sends them by HTTPS, so this one is a copy without that check."""
+    for _n in [n for n in dir(PageTest) if n.startswith("test_")]: locals()[_n] = None
+
+    def setUp(self):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory())); shutil.copytree(webui.WEB_DIR, d, dirs_exist_ok=True); page = (d / "index.html").read_text(); guard = 'const pcDo=o=>location.protocol==="https:"?'
+        self.assertEqual(page.count(guard), 1); (d / "index.html").write_text(page.replace(guard, "const pcDo=o=>true?").replace('!document.hidden&&location.protocol==="https:"&&mTo', "!document.hidden&&mTo")); self.enterContext(mock.patch.object(webui, "WEB_DIR", d))
+        super().setUp()
+
+    def keys(self):
+        self.js("pcQ.then(()=>0)"); r = [(c.get("name") or c.get("insert") or ("enter" if c.get("enter") else c.get("delete")), c.get("mods", [])) for c in self.core.calls if c.get("do") in ("key", "text")]; self.core.calls.clear(); return r
+
+    def test_modifiers(self):
+        press = "(t=>[...document.querySelectorAll('#pcbox button,#cutbox button')].find(b=>b.textContent===t).click())"
+        self.js(f"{press}('Ctrl');{press}('F5');{press}('F5')"); self.assertEqual(self.keys(), [("f5", ["ctrl"]), ("f5", [])])
+        self.js(f"{press}('Ctrl');{press}('Ctrl');{press}('Shift');{press}('Home');{press}('End');{press}('Ctrl');{press}('End')"); self.assertEqual(self.keys(), [("home", ["ctrl", "shift"]), ("end", ["ctrl"]), ("end", [])])
+        self.js(f"{press}('Ctrl');$('#pc-kb').value='c';$('#pc-kb').oninput({{isComposing:true}})"); self.assertEqual(self.js("$('#pc-kb').value"), ""); self.js("$('#pc-kb').value='hi';pcDiff()"); self.assertEqual(self.keys(), [("c", ["ctrl"]), ("hi", [])])
+        self.js(f"{press}('Ctrl');$('#pc-kb').value='h';pcDiff()"); self.assertEqual(self.keys(), [("backspace", ["ctrl"])])
+        self.js(f"{press}('Alt');$('#pc-kb').onkeydown({{key:'Enter',preventDefault(){{}}}});{press}('Ctrl');{press}('Copy');{press}('F1')"); self.assertEqual(self.keys(), [("enter", ["alt"]), ("copy", []), ("f1", [])])
+        self.js(f"{press}('Ctrl');{press}('Ctrl');sheetEnd['#sh-pckb']()"); self.assertEqual(self.js("pcMods().length+document.querySelectorAll('#pc-mods .on').length"), 0)
+
+    def compose(self, *words, field="#pc-kb"):
+        self.js(f"document.querySelector('{field}').focus()")
+        for w in words: self.cdp("Input.imeSetComposition", text=w, selectionStart=len(w), selectionEnd=len(w))
+
+    def test_composed_words(self):
+        self.js("sheetOpen('#sh-pckb')"); ctrl = "$('#pc-mods').children[0].click()"
+        self.compose("h", "hey"); self.cdp("Input.insertText", text="hey "); self.assertEqual(self.keys(), [("hey ", [])])
+        self.js("pcClear()"); self.compose("hey"); self.js(ctrl); self.compose("heyy"); self.assertEqual(self.keys(), [("hey", []), ("y", ["ctrl"])])
+        self.js("$('#pc-kb').blur();pcClear();pcModOff()"); self.keys(); self.compose("hey"); self.js("$('#pc-keys').children[3].click()"); self.assertEqual(self.keys(), [("hey", []), ("enter", [])])
+
+    def test_composed_words_reach_the_tv(self):
+        self.js("sheetOpen('#sh-kb')"); self.compose("hey", field="#kb"); self.cdp("Input.insertText", text="hey "); self.js("kbQ.then(()=>0)"); self.assertEqual([c.get("insert") for c in self.core.calls if c.get("do") == "text"], ["hey "])
+
+    def test_whole_words_with_a_modifier(self):
+        self.js("$('#pc-mods').children[2].click();$('#pc-kb').value='café';pcDiff()"); self.assertEqual(self.keys(), [("CAFÉ", [])]); self.assertEqual(self.js("pcMods().length"), 0)
+        self.js("pcClear();$('#pc-mods').children[0].click();$('#pc-kb').value='hello';pcDiff()"); self.assertEqual(self.keys(), [("hello", [])])
+
+    def test_password_mode(self):
+        kind = "$('#pc-kb').type"; self.js("sheetOpen('#sh-pckb');$('#pc-pw').click();$('#pc-kb').value='x1';pcDiff()"); self.assertEqual(self.js(kind), "password"); self.assertEqual(self.keys(), [("x1", [])])
+        self.js("$('#pc-kb').onkeydown({key:'Enter',preventDefault(){}})"); self.assertEqual(self.js("$('#pc-kb').value+" + kind), "password"); self.js("$('#pc-kb').value='x';sheetClose('#sh-pckb')"); self.until(kind + "==='text'&&!$('#pc-kb').value")
+
+    def focus_kind(self):
+        """The computer side of the detection: changes `now` and the page is told."""
+        now = {"kind": 0, "on": True}; self.seen = []
+
+        def take(d):
+            if d.get("do") != "pwfocus": self.core.calls.append(d); return {"ok": True}
+            self.seen.append(d["kind"]); end = time.time() + 1
+            while now["kind"] == d["kind"] and time.time() < end: time.sleep(.02)
+            return {"ok": True, "pw": now["kind"] == 1, **now}
+        self.core.pc_action = take; self.js("document.querySelector('nav [data-tab=mouse]').click();setTarget('pc')"); return now
+
+    def test_password_field_is_detected(self):
+        kind = "$('#pc-kb').type"; now = self.focus_kind()
+        self.js("sheetOpen('#sh-pckb');$('#pc-kb').value='amy';pcDiff()"); time.sleep(.3); self.assertEqual(self.js(kind), "text"); now["kind"] = 1; self.until(kind + "==='password'"); self.assertEqual(self.js("$('#pc-kb').value"), "")
+        self.js("$('#pc-pw').click()"); time.sleep(1.3); self.assertEqual(self.js(kind), "text"); now["kind"] = 0; time.sleep(.3); now["kind"] = 1; self.until(kind + "==='password'"); self.assertTrue(self.js("$('#pc-pwd').checked"))
+        self.js("$('#pc-pw').click()"); hide = "Object.defineProperty(document,'hidden',{value:%s,configurable:true});document.dispatchEvent(new Event('visibilitychange'))"
+        self.js(hide % "true"); self.js(hide % "false"); time.sleep(.5); self.assertEqual(self.js(kind), "text"); self.js(hide % "true"); now["kind"] = 0; self.js("pcPw(true)"); self.js(hide % "false"); self.until(kind + "==='text'")
+        self.js("window.cut=0;window._f=fetch;fetch=(u,o)=>{if(o&&o.signal)o.signal.addEventListener('abort',()=>cut++);return _f(u,o)};for(let i=0;i<5;i++)pwWatch();0"); self.assertEqual(self.js("cut"), 4)
+        self.js("sheetClose('#sh-pckb');document.querySelector('nav [data-tab=kodi]').click()"); time.sleep(1.3); n = len(self.seen); time.sleep(1.2); self.assertEqual(len(self.seen), n)
+
+    def test_the_keyboard_button_tells_that_a_field_waits(self):
+        label = "$('#q-kb').textContent+$('#q-kb').classList.contains('offer')"; now = self.focus_kind(); self.assertEqual(self.js(label), "Keyboardfalse")
+        now["kind"] = 2; self.until(label + "==='Type heretrue'"); now["kind"] = 1; self.until(label + "==='Passwordtrue'"); self.js("$('#q-kb').disabled=false;$('#q-kb').click()"); self.assertEqual(self.js("document.activeElement.id+$('#pc-kb').type"), "pc-kbpassword")
+        now["kind"] = 0; self.until(label + "==='Keyboardfalse'"); self.assertEqual(self.js("$('#pc-kb').type"), "text"); now["on"] = False; now["kind"] = 2; time.sleep(.5); n = len(self.seen); time.sleep(1.3); self.assertEqual(len(self.seen), n)
+
+    TOUCH = """window.T1=(type,...ps)=>{const L=ps.map(([id,x,y])=>new Touch({identifier:id,target:pad,clientX:x,clientY:y}));pad.dispatchEvent(new TouchEvent(type,{cancelable:true,bubbles:true,touches:L,targetTouches:L,changedTouches:L}))};
+    window.G=(a,b,n=12)=>{T1('touchstart',...a);for(let k=1;k<=n;k++)T1('touchmove',...a.map((p,i)=>[p[0],p[1]+(b[i][1]-p[1])*k/n,p[2]+(b[i][2]-p[2])*k/n]));T1('touchend')};window.pans=0;const _p=mPan;mPan=(x,y)=>{pans+=Math.hypot(x,y);_p(x,y)};0"""
+
+    def test_a_failed_request_does_not_delay_the_password_field(self):
+        now = self.focus_kind(); ok = self.core.pc_action; self.core.pc_action = lambda d: {"ok": False}; self.js("pwStop();pwWatch();0"); time.sleep(.5); self.core.pc_action = ok; now["kind"] = 1
+        self.js("$('#q-kb').disabled=false;$('#q-kb').click()"); self.until("$('#pc-kb').type==='password'", 2)
+
+    def test_a_mouse_on_the_touchpad_keeps_the_text_field_and_the_page_its_place(self):
+        self.js("document.querySelector('nav [data-tab=mouse]').click();setTarget('pc');document.body.style.minHeight='1400px';scrollTo(0,60);$('#q-kb').disabled=false;$('#q-kb').click()"); time.sleep(.4); x, y = self.js("(r=>[r.x+r.width/2,r.y+r.height/2])(pad.getBoundingClientRect())")
+        for t in ("mousePressed", "mouseReleased"): self.cdp("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left", clickCount=1)
+        self.assertEqual(self.js("document.activeElement.id"), "pc-kb"); self.js("scrollTo(0,0);sheetClose('#sh-pckb')"); time.sleep(.3); self.assertEqual(self.js("scrollY"), 60)
+
+    def test_two_fingers_scroll_or_enlarge_never_both(self):
+        self.js("document.querySelector('nav [data-tab=mouse]').click();setTarget('pc')"); self.js(self.TOUCH.replace("const _p", "window._p")); self.keys()
+        def did(a, b): self.js(f"pans=0;G({a},{b})"); time.sleep(.1); return [k for k, m in self.keys()], self.js("pans") > 0
+        self.assertEqual(did("[[1,150,300],[2,200,300]]", "[[1,110,300],[2,240,300]]"), (["zoomin"] * 5, False))       # both apart
+        self.assertEqual(did("[[1,150,300],[2,200,300]]", "[[1,150,300],[2,265,300]]"), (["zoomin"] * 4, False))       # the thumb stays
+        self.assertEqual(did("[[1,100,300],[2,250,300]]", "[[1,140,300],[2,210,300]]"), (["zoomout"] * 4, False)); self.assertEqual(did("[[1,190,300],[2,200,300]]", "[[1,1,300],[2,389,300]]")[0], ["zoomin"] * 6)
+        for b in ("[[1,150,220],[2,210,226]]", "[[1,150,360],[2,214,372]]", "[[1,80,300],[2,128,300]]"): self.assertEqual(did("[[1,150,300],[2,200,300]]", b), ([], True), b)
+        self.js("mStop();window.cl=[];mClick=c=>cl.push(c);G([[1,150,300],[2,200,300]],[[1,151,300],[2,201,301]],2)"); self.assertEqual(self.js("cl"), ["back"]); self.js("cl=[];G([[1,150,300],[2,200,300]],[[1,120,300],[2,230,300]],3)"); self.assertEqual(self.js("cl"), [])
+        self.js("cl=[];T1('touchstart',[1,150,300],[2,200,300]);T1('touchmove',[1,110,300],[2,240,300]);T1('touchend',[1,110,300]);T1('touchstart',[1,110,300],[3,240,300]);pans=0;for(let y=300;y>200;y-=10)T1('touchmove',[1,110,y],[3,240,y]);T1('touchend')"); self.assertTrue(self.js("pans>0&&!cl.length")); self.keys()      # after a pinch, scrolls without lifting everything
+        self.js("pans=0;T1('touchstart',[1,150,300],[2,200,300]);T1('touchmove',[1,110,300],[2,240,300]);T1('touchstart',[1,110,300],[2,240,300],[3,200,400]);for(let x=240;x<330;x+=10)T1('touchmove',[1,110,300],[2,x,300],[3,200,400]);T1('touchend')"); self.assertEqual(self.js("pans"), 0); self.keys()
+        self.js("mHeld='lock';T1('touchstart',[1,100,300]);T1('touchmove',[1,130,300]);T1('touchstart',[1,130,300],[2,200,300]);for(let x=130;x>20;x-=10)T1('touchmove',[1,x,300],[2,200,300]);T1('touchend');mHeld=''"); self.assertEqual(self.keys(), [])
+        self.js("setTarget('tv')"); self.keys(); self.assertEqual(did("[[1,150,300],[2,200,300]]", "[[1,110,300],[2,240,300]]")[0], [])
+
+    def test_pointer_curve(self):
+        run = lambda px, ms, hz: self.js(f"(()=>{{const o={{}},n=Math.round({ms}*{hz}/1000),d={px}/n;let s=0;for(let i=1;i<=n;i++)s+=d*mCurve(o,d,0,1000+i*1000/{hz});return s}})()")
+        self.assertLess(run(13, 400, 60), 13); self.assertGreater(run(280, 200, 60), 900)
+        for px, ms in ((13, 400), (100, 300), (280, 200)): a, b = run(px, ms, 60), run(px, ms, 120); self.assertLess(abs(a - b) / a, .08, (px, a, b))
+        self.assertAlmostEqual(self.js("gain(10,0)"), 2); self.assertEqual(self.js("mCurve({ct:5,cv:0},0,0,5)<sens"), True)
+
+    def test_the_touchpad_works_above_the_keyboard(self):
+        self.js("document.querySelector('nav [data-tab=mouse]').click()"); self.js(self.TOUCH.replace("const _p", "window._p")); box = "(r=>[r.left,r.top,r.right,r.bottom].map(Math.round))"
+        for w, h, kb, least in ((390, 844, 335, 280), (375, 667, 304, 190), (320, 568, 253, 150), (844, 390, 209, 70)):
+            self.cdp("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=True); self.js("setTarget('pc');$('#q-kb').disabled=false;$('#q-kb').click()"); time.sleep(.4); self.js(f"document.documentElement.style.setProperty('--kbh','{kb}px');document.body.classList.add('typing');pcDock();document.body.classList.remove('nopad')"); time.sleep(.2)
+            p, sh = self.js(box + "($('#pad2').getBoundingClientRect())"), self.js(box + "($('#sh-pckb .shp').getBoundingClientRect())"); self.assertGreaterEqual(p[3] - p[1], least, w); self.assertLessEqual(p[3], sh[1], w); self.assertEqual(sh[3], h - kb); self.assertGreaterEqual(p[0], 0)
+            self.assertEqual(self.js(f"document.elementFromPoint({w // 2},{(p[1] + p[3]) // 2}).closest('#pad2')!==null"), True); self.assertEqual(self.fits("#pcbox"), [], w); self.assertEqual(self.js("[...document.querySelectorAll('#pcbox button')].filter(b=>b.offsetParent).length"), 9)
+            self.js(f"G([[1,{w // 2},{p[1] + 20}]],[[1,{w // 2 + 40},{p[1] + 40}]])"); self.assertEqual(self.js("document.activeElement.id+Object.keys(sheetEl)"), "pc-kb#sh-pckb"); self.js(f"document.elementFromPoint(3,{sh[1] - 4}).click()"); self.assertEqual(self.js("Object.keys(sheetEl).length"), 1)
+            self.js("$('#pc-x').click();document.documentElement.style.setProperty('--kbh','0px');document.body.classList.remove('typing')"); time.sleep(.4); self.assertEqual(self.js("document.body.classList.contains('dock')+getComputedStyle($('#pad2')).position"), "falserelative")
+
+    def test_scrolling_over_a_key_sends_nothing(self):
+        self.js("$('#pc-mods').children[0].click();window.k=$('#pc-keys').children[1];k.dispatchEvent(new PointerEvent('pointerdown',{button:0}));k.dispatchEvent(new PointerEvent('pointercancel'))"); time.sleep(.6); self.assertEqual(self.keys(), []); self.assertEqual(self.js("pcMods().join()"), "ctrl"); self.js("k.click()"); self.assertEqual(self.keys(), [("backspace", ["ctrl"])])
+
+    def test_held_key_keeps_its_modifiers(self):
+        self.js("$('#pc-mods').children[0].click();window.k=$('#pc-keys').children[7];k.dispatchEvent(new PointerEvent('pointerdown',{button:0}))"); time.sleep(.7); self.js("k.dispatchEvent(new PointerEvent('pointerup'));k.click()"); r = self.keys(); self.assertGreater(len(r), 2); self.assertEqual(set(map(str, r)), {"('right', ['ctrl'])"})
+
+    def fits(self, box): return self.js(f"[...document.querySelectorAll('{box} button')].filter(b=>b.offsetParent&&(b.scrollWidth>b.clientWidth+1||b.offsetHeight<44)).map(b=>b.textContent)")
+
+    def test_layout(self):
+        for w, h in ((390, 844), (320, 568), (844, 390)):
+            self.cdp("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=True); self.js("setTarget('pc');sheetOpen('#sh-pckb')"); time.sleep(.4)
+            for fn in (0, 1):
+                self.assertEqual(self.fits("#pcbox"), [], (w, fn)); self.assertEqual(self.js("[...document.querySelectorAll('#pcbox button')].filter(b=>b.offsetParent).length"), 26 if fn else 14); self.js("$('#pc-fnb').click()")
+            self.js("sheetOpen('#sh-cut')"); time.sleep(.4); self.assertEqual(self.fits("#cutbox"), [], w); self.js("sheetClose('#sh-cut')"); time.sleep(.4)
+
+    def test_fn_is_off_at_each_opening(self):
+        self.js("sheetOpen('#sh-pckb');$('#pc-fnb').click()"); self.assertEqual(self.js("$('#pc-fnb').getAttribute('aria-pressed')"), "true"); self.js("sheetClose('#sh-pckb')")
+        self.assertEqual(self.js("$('#pc-fnb').getAttribute('aria-pressed')+$('#pc-fnb').className+$('#pcbox').className"), "falsekscr")
+
+    def test_shortcuts_close_stay_or_lead_to_the_keyboard(self):
+        press = "(t=>[...document.querySelectorAll('#cutbox button')].find(b=>b.textContent===t).click())"; is_open = "Object.keys(sheetEl).join()"
+        self.js(f"sheetOpen('#sh-cut');{press}('Select all');{press}('Undo')"); self.assertEqual(self.js(is_open), "#sh-cut"); self.js(f"{press}('Copy')"); self.assertEqual(self.js(is_open), ""); self.assertEqual([k for k, m in self.keys()], ["selectall", "undo", "copy"])
+        time.sleep(.3); self.js(f"sheetOpen('#sh-cut');{press}('New tab')"); self.assertEqual(self.js(is_open + "+document.activeElement.id"), "#sh-pckbpc-kb"); self.assertEqual(self.keys(), [("newtab", [])])
+        self.js(f"sheetOpen('#sh-cut');{press}('Page back')"); self.assertEqual(self.keys(), [("left", ["alt"])])
+
+    def test_pinned_shortcuts_stay_open_under_the_touchpad(self):
+        press = "(t=>[...document.querySelectorAll('#cutbox button')].find(b=>b.textContent===t).click())"; is_open = "Object.keys(sheetEl).join()+'|'+document.body.classList.contains('dock')+'|'+dockId"
+        self.js("document.querySelector('nav [data-tab=mouse]').click();setTarget('pc')"); self.js(self.TOUCH.replace("const _p", "window._p"))
+        for w, h, pad in ((390, 844, True), (320, 568, True), (844, 390, False)):
+            self.cdp("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=True); self.js("sheetOpen('#sh-cut')"); time.sleep(.4); self.assertEqual(self.js(is_open), "#sh-cut|false|"); self.js("$('#cut-pin').click()"); time.sleep(.2); self.assertEqual(self.js(is_open), "#sh-cut|true|#sh-cut")
+            self.assertEqual(self.js("getComputedStyle($('#pad2')).visibility==='visible'"), pad, w); self.assertEqual(self.fits("#cutbox"), [], w)
+            if pad: self.assertTrue(self.js("(p=>p.bottom<=$('#sh-cut .shp').getBoundingClientRect().top&&p.height>70&&document.elementFromPoint(p.x+p.width/2,p.y+p.height/2).closest('#pad2')!==null)($('#pad2').getBoundingClientRect())"), w)
+            self.keys(); self.js(f"{press}('Copy');{press}('Close tab');{press}('Page back');$('#m-mid').click()"); self.assertEqual([k for k, m in self.keys()], ["copy", "closetab", "left"]); self.assertEqual(self.js(is_open), "#sh-cut|true|#sh-cut")
+            self.js("$('#sh-cut .x').click()"); time.sleep(.4); self.assertEqual(self.js(is_open), "|false|"); self.js("sheetOpen('#sh-cut')"); time.sleep(.3); self.assertEqual(self.js(is_open), "#sh-cut|true|#sh-cut")
+            self.js(f"{press}('New tab')"); time.sleep(.3); self.assertEqual(self.js(is_open + "+$('#sh-cut').className.includes('docked')"), "#sh-pckb|true|#sh-pckbfalse"); self.js("sheetClose('#sh-pckb')"); time.sleep(.4)
+            self.js("sheetOpen('#sh-cut')"); time.sleep(.3); self.js("$('#cut-pin').click()"); self.assertEqual(self.js(is_open), "#sh-cut|false|"); self.js(f"{press}('Copy')"); time.sleep(.4); self.assertEqual(self.js(is_open), "|false|")
+
+    def test_keys_keep_the_phone_keyboard_and_tell_the_state(self):
+        self.cdp("Emulation.setTouchEmulationEnabled", enabled=True); self.cdp("Emulation.setFocusEmulationEnabled", enabled=True); self.js("setTarget('pc');sheetOpen('#sh-pckb');$('#pc-kb').focus()"); time.sleep(.4); self.assertTrue(self.js("document.body.classList.contains('typing')")); x, y = self.js("(r=>[r.x+r.width/2,r.y+r.height/2])($('#pc-mini').children[1].getBoundingClientRect())")
+        for t in ("mousePressed", "mouseReleased"): self.cdp("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left", clickCount=1)
+        self.assertEqual(self.keys(), [("tab", [])]); self.assertEqual(self.js("document.activeElement.id"), "pc-kb")
+        hint = "$('#pc-kb').placeholder"; ctrl = "$('#pc-mods').children[0].click()"; self.js(ctrl); self.assertEqual(self.js(hint), "Ctrl + next key"); self.js(ctrl); self.assertEqual(self.js(hint), "Ctrl locked"); self.js(ctrl); self.assertEqual(self.js(hint), "Type here")
+
+    def test_computer_power_only_while_controlling_it(self):
+        shown = "!$('#pw-pc').classList.contains('hide')"; self.js("setTarget('pc');document.querySelector('nav [data-tab=kodi]').click();$('#h-pw').click()"); self.assertFalse(self.js(shown))
+
+    def test_gesture_help_leaves_after_it_is_learned(self):
+        self.js("setTarget('pc');document.querySelector('nav [data-tab=mouse]').click();lsSet('tvtippc',19)"); tip = "getComputedStyle($('#m-tip')).display"; self.assertNotEqual(self.js(tip), "none")
+        self.js("for(const t of ['touchstart','touchend']){const o=new Touch({identifier:1,target:pad,clientX:99,clientY:300});pad.dispatchEvent(new TouchEvent(t,{cancelable:true,bubbles:true,touches:t==='touchstart'?[o]:[],targetTouches:t==='touchstart'?[o]:[],changedTouches:[o]}))}"); self.assertEqual(self.js(tip), "none")
+
+
+class AppsTest(PageTest):
+    for _n in [n for n in dir(PageTest) if n.startswith("test_")]: locals()[_n] = None
+
+    def test_search_open_and_favorites(self):
+        def pc(d):
+            self.core.calls.append(d); do = d.get("do")
+            return {"ok": True, "apps": [["code.desktop", "Visual Studio Code", "editor"], ["firefox.desktop", "Firefox", "navegador internet"], ["set.desktop", "Configurações do sistema", ""]], "favs": ["firefox.desktop"]} if do == "apps" else {"ok": True, "favs": ["firefox.desktop", "code.desktop"]} if do == "appfav" else {"ok": True, "wins": [{"id": "1", "t": "Mail", "app": "firefox", "on": True}]}
+        self.core.pc_action = pc; self.js("document.querySelector('nav [data-tab=mouse]').click();$('#t-pc').onclick();sheetOpen('#sh-wins')"); self.until("$('#wins-a').children.length===3&&$('#wins').children.length===1")
+        self.assertEqual(self.js("[...$('#wins-f').children].map(b=>b.textContent).join()"), "Firefox")
+        find = lambda q: self.js(f"$('#wins-u').value={q!r};$('#wins-u').oninput();[...$('#wins-s').children].map(b=>b.textContent)")
+        self.assertEqual(find("configuracoes"), ["Configurações do sistema", "Search the web for “configuracoes”"]); self.assertEqual(find("navegador")[0], "Firefox"); self.assertEqual(find("studio")[0], "Visual Studio Code"); self.assertEqual(find("example.com"), ["Open example.com"]); self.assertEqual(find("zzz"), ["Search the web for “zzz”"])
+        self.assertFalse(self.js("$('#wins-s').classList.contains('hide')||!$('#wins-all').classList.contains('hide')")); find("fire"); self.js("$('#wins-g').click()"); self.until("$('#sh-wins').classList.contains('hide')")
+        self.assertEqual([(c["what"], c["id"]) for c in self.core.calls if c.get("do") == "open"], [("app", "firefox.desktop")])
+        self.js("sheetOpen('#sh-wins')"); time.sleep(.5); self.assertTrue(self.js("$('#wins-u').value===''&&!$('#wins-all').classList.contains('hide')")); self.js("$('#wins-a').children[0].onpointerdown()"); time.sleep(.9); self.js("$('#wins-a').children[0].onclick()"); time.sleep(.2)
+        self.assertEqual(self.js("$('#wins-f').children.length"), 2); self.assertEqual(len([c for c in self.core.calls if c.get("do") == "open"]), 1)
+
+
+class DownTest(PageTest):
+    for _n in [n for n in dir(PageTest) if n.startswith("test_")]: locals()[_n] = None
+
+    def test_line_and_sheet(self):
+        self.js("""window.X={id:'a'.repeat(40),name:'Coyote Vs. Acme (2026)',p:42,size:1e9,rate:4e6,eta:720,off:false,held:false};window.D={on:true,app:'on',g:'g',msg:[0,''],items:{},recent:[],down:[X],st:{kind:'list',title:'Home',path:'',head:'',body:'',focus:'',busy:false,play:null,dlg:false,home:true,n:0,cur:0,lists:[],btns:[]}};
+        kLink=()=>{};document.querySelector('nav [data-tab=kodi]').click();kApply(D,true)""")
+        line = "$('#k-down').classList.contains('hide')?'':$('#k-down b').textContent+'|'+$('#k-down small').textContent"; self.assertEqual(self.js(line), "Downloading Coyote Vs. Acme (2026)|42.0% · Time left: 12 min · 4.0 MB/s")
+        self.js("D.down=[X,{...X,id:'b'.repeat(40),rate:1e6}];kApply(D,true)"); self.assertEqual(self.js(line), "2 downloads in progress|5.0 MB/s")
+        self.js("$('#k-down').click()"); time.sleep(.4); self.js("$('#down-l').children[1].lastChild.click()"); time.sleep(.3); self.assertEqual([(c["id"][0], c["on"]) for c in self.core.calls if c.get("cmd") == "down"], [("b", False)])
+        self.js("D.down=[{...X,off:true,held:true,rate:0}];kApply(D,true)"); self.assertEqual(self.js(line), "Coyote Vs. Acme (2026)|Paused · 42.0%"); self.js("D.down=[{...X,off:true}];kApply(D,true)"); self.assertEqual(self.js(line), "")
+        self.js("D.down=[X];D.st={...D.st,play:{title:'x',pos:1,dur:9,paused:false,tv:false,buf:false,lvl:0,down:{p:1,rate:1,size:1,up:0,seeds:1,eta:1}}};kApply(D,true)"); self.assertEqual(self.js(line), ""); self.js("D.down=[];kApply(D,true)"); time.sleep(.4); self.assertTrue(self.js("$('#sh-down').classList.contains('hide')"))
+
+
+class RecentTest(PageTest):
+    for _n in [n for n in dir(PageTest) if n.startswith("test_")]: locals()[_n] = None
+
+    def test_card_and_list(self):
+        self.js("""window.D={on:true,app:'on',g:'g',msg:[0,''],items:{},recent:[['a'.repeat(16),'Harry Potter','S01E02 · The Vanishing Glass','',2400,3600],['b'.repeat(16),'Coyote vs. Acme','2026','',434,6186]],st:{kind:'list',title:'Home',path:'',head:'',body:'',focus:'',busy:false,play:null,dlg:false,home:true,n:2,cur:0,lists:[],btns:[]}};
+        D.items={0:['Movies','','','d',{i:'movies'}],1:['TV shows','','','d',{i:'tv'}]};kLink=()=>{};document.querySelector('nav [data-tab=kodi]').click();kApply(D,true)""")
+        self.assertEqual(self.js("$('#k-cont .rcard small').textContent"), "S01E02 · The Vanishing Glass · 20min left"); self.assertEqual(self.js("$('#rec-l').children.length"), 2)
+        self.js("window.B0=$('#k-cont .rcard');D.recent=JSON.parse(JSON.stringify(D.recent));D.recent[1][3]='k2';D.recent[0][4]=2460;kApply(D,true)"); self.assertTrue(self.js("B0===$('#k-cont .rcard')&&B0.querySelector('small').textContent.endsWith('19min left')&&$('#rec-l').children[1].querySelector('.im').style.backgroundImage.includes('k2')"))
+        self.assertEqual(self.js("[7180,7200,3540,20].map(kLeft).join()"), "2h 0min left,2h 0min left,59min left,1min left")
+        self.js("$('#k-cont .rcard').click()"); self.until("$('#toast').textContent==='Opening Harry Potter'"); self.js("$('#k-cont .cap button').click()"); time.sleep(.5); self.js("document.querySelectorAll('#rec-l .rdel')[1].click()"); time.sleep(.3)
+        self.assertEqual([(c["id"][0], c["then"]) for c in self.core.calls if c.get("cmd") == "recent"], [("a", "play"), ("b", "del")])
+        if d := os.environ.get("SHOTS"):
+            Path(d, "rec2.png").write_bytes(base64.b64decode(self.cdp("Page.captureScreenshot")["data"])); self.js("sheetClose('#sh-recent')"); time.sleep(.5); Path(d, "rec1.png").write_bytes(base64.b64decode(self.cdp("Page.captureScreenshot")["data"]))
+        self.js("D.st={...D.st,home:false};kApply(D,true)"); self.assertTrue(self.js("$('#k-cont').classList.contains('hide')"))
+
+
+if __name__ == "__main__": unittest.main()
