@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Mirrors the screen of a Wayland/KDE computer on an LG webOS TV, with only the standard library, GStreamer and dbus. The usage is in main."""
-import argparse, base64, fcntl, hashlib, json, os, re, secrets, shutil, socket, struct, subprocess
-import sys, time, queue, tempfile, threading, functools, http.server, signal, warnings, ssl, urllib.request, urllib.parse, http.client
+import argparse, fcntl, json, os, re, secrets, shutil, socket, struct, subprocess
+import sys, time, tempfile, threading, http.server, signal, warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 from pathlib import Path
 from i18n import tr
+from tv import my_ip
+from tv.webos import WebOS
 
 CFG = Path.home() / ".config" / "tvcast.json"
 
@@ -42,342 +44,42 @@ def save_cfg(**kw):
             os.unlink(tmp); raise
 
 
-# ---------- TV discovery ----------
-def search_socket(timeout):
-    """For the search of the TV on the network. The TV answers to the port that asked, so it is a known one, for those who use a firewall."""
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(timeout)
-    for port in range(8765, 8775):
-        try: s.bind(("", port)); break
-        except OSError: pass
-    return s
+# ---------- the TV ----------
+def tv_at(ip): return WebOS(ip, load_cfg, save_cfg)
 
 
-def find_tv(timeout=4):
-    """Looks for a webOS TV by SSDP. Returns its IP or None."""
-    msg = ('M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\n'
-           'MX: 2\r\nST: urn:lge-com:service:webos-second-screen:1\r\n\r\n').encode()
-    s = search_socket(timeout)
-    try:
-        s.sendto(msg, ("239.255.255.250", 1900))      # raises without a network, as right after waking from suspend
-        return s.recvfrom(2048)[1][0]
-    except OSError: return None
-    finally: s.close()
+def ask(request, *args):
+    """A request to the TV that raises when it fails."""
+    p, e = request.__self__.sync(request, *args, timeout=10)
+    if e: raise e if isinstance(e, OSError) else OSError(e)
+    return p
 
 
-def my_ip(tv):
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect((tv, 9)); return s.getsockname()[0]
-
-
-# ---------- minimal WebSocket client for SSAP ----------
-class WS:
-    def __init__(self, host, port=3001, path="/"):
-        import ssl
-        raw = socket.create_connection((host, port), timeout=10)
-        if port == 3001:  # newer webOS: wss with a self-signed certificate
-            c = ssl.create_default_context(); c.check_hostname = False; c.verify_mode = ssl.CERT_NONE
-            raw = c.wrap_socket(raw)
-        self.s = raw; self.wlock = threading.Lock(); self.last = time.time()
-        try: self._handshake(host, port, path)
-        except BaseException: self.kill(); raise
-
-    def _handshake(self, host, port, path):
-        key = base64.b64encode(os.urandom(16)).decode()
-        self.s.sendall((f"GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\n"
-                        f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
-                        "Sec-WebSocket-Version: 13\r\n\r\n").encode())
-        buf = b""
-        while not buf.endswith(b"\r\n\r\n"):         # byte by byte: whatever comes next is already a frame
-            if len(buf) > 16384: raise OSError(tr("WS handshake failed"))
-            buf += self._rd(1)
-        if b" 101 " not in buf.split(b"\r\n")[0]: raise OSError(tr("WS handshake failed"))
-
-    def send(self, obj): self.send_text(json.dumps(obj))
-
-    def _frame(self, op, d):
-        mask = os.urandom(4); n = len(d)
-        h = bytes([0x80 | op]) + (bytes([0x80 | n]) if n < 126 else b"\xfe" + struct.pack(">H", n) if n < 65536 else b"\xff" + struct.pack(">Q", n))
-        with self.wlock: self.s.sendall(h + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(d)))
-
-    def send_text(self, txt): self._frame(1, txt.encode())
-
-    def kill(self):
-        """Really closes: close alone does not end the connection while another thread is in recv."""
-        try: self.s.shutdown(socket.SHUT_RDWR)
-        except OSError: pass
-        try: self.s.close()
-        except OSError: pass
-
-    def _rd(self, n):
-        b = b""
-        while len(b) < n:
-            c = self.s.recv(n - len(b))
-            if not c: raise OSError(tr("connection closed"))
-            b += c
-        return b
-
-    def recv(self):
-        while True:
-            b0, b1 = self._rd(2); n = b1 & 0x7F
-            if n == 126: n = struct.unpack(">H", self._rd(2))[0]
-            elif n == 127: n = struct.unpack(">Q", self._rd(8))[0]
-            d = self._rd(n); self.last = time.time()
-            if b0 & 0xF == 1: return json.loads(d)
-            if b0 & 0xF == 9: self._frame(10, d[:125])      # without the pong the TV closes the connection
-            if b0 & 0xF == 8: raise OSError(tr("the TV closed the connection"))
-
-
-PERMS = ["LAUNCH", "LAUNCH_WEBAPP", "APP_TO_APP", "CLOSE", "TEST_OPEN", "TEST_PROTECTED",
-         "CONTROL_AUDIO", "CONTROL_DISPLAY", "CONTROL_INPUT_JOYSTICK", "CONTROL_INPUT_MEDIA_RECORDING",
-         "CONTROL_INPUT_MEDIA_PLAYBACK", "CONTROL_INPUT_TV", "CONTROL_POWER", "CONTROL_INPUT_TEXT",
-         "CONTROL_MOUSE_AND_KEYBOARD", "READ_APP_STATUS", "READ_CURRENT_CHANNEL", "READ_INPUT_DEVICE_LIST",
-         "READ_NETWORK_STATE", "READ_RUNNING_APPS", "READ_TV_CHANNEL_LIST", "READ_POWER_STATE",
-         "READ_INSTALLED_APPS", "READ_SETTINGS", "WRITE_NOTIFICATION_TOAST",
-         "CONTROL_TV_SCREEN", "CONTROL_TV_STANBY", "READ_UPDATE_INFO", "READ_COUNTRY_INFO", "WRITE_NOTIFICATION_ALERT"]
-PERM_VER = 4  # goes up when PERMS changes, to force a new pairing
-
-
-def tv_connect(ip):
-    try: ws = WS(ip, 3001)
-    except OSError: ws = WS(ip, 3000)
-    c = load_cfg()
-    reg = {"forcePairing": False, "pairingType": "PROMPT", "manifest": {"permissions": PERMS}}
-    if "key" in c and c.get("perm") == PERM_VER: reg["client-key"] = c["key"]
-    else: print(tr("→ Accept the pairing request on the TV with the remote."), flush=True)
-    ws.send({"type": "register", "id": "reg", "payload": reg}); ws.s.settimeout(60)
-    while True:
-        m = ws.recv()
-        if m.get("type") == "registered":
-            save_cfg(key=m["payload"]["client-key"], perm=PERM_VER); ws.s.settimeout(10); return ws
-        if m.get("type") == "error": raise OSError(m.get("error"))
-
-
-def ssap(ws, uri, payload=None):
-    ws.send({"type": "request", "id": "x", "uri": "ssap://" + uri, "payload": payload or {}})
-    while True:
-        r = ws.recv()
-        if r.get("id") == "x": break
-    if r.get("type") == "error": raise OSError(r.get("error"))
-    return r.get("payload", {})
-
-
-def tv_open_url(ip, url):
-    ssap(tv_connect(ip), "system.launcher/open", {"target": url})
-
-
-class NoAnswer(TimeoutError): pass
-
-
-class TV:
-    """Persistent SSAP connection: asynchronous calls, subscriptions and remote control."""
-    def __init__(self, ip):
-        self.ip = ip; self.ws = None; self.ptr = None; self.n = 0
-        self.cb = {}; self.lock = threading.Lock(); self.on_close = None; self.plock = threading.Lock()
-        self._cap_lock = threading.Lock(); self._cap_conn = None
-        self.olock = threading.Lock(); self.kq = queue.Queue(); self.kt = None; self.closed = False
-
-    def connect(self):
-        self.ws = tv_connect(self.ip); self.ws.s.settimeout(None)
-        try:  # notices a TV or network that went down in about 10 s, instead of 15 min
-            sk = self.ws.s
-            sk.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-            sk.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 4)
-            sk.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 2)
-            sk.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3)
-            sk.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 10000)
-        except (OSError, AttributeError): pass
-        threading.Thread(target=self._rx, daemon=True).start()
-
-    def _rx(self):
+def open_on_tv(ip, url):
+    """Opens the address and then sends an OK of the remote, which counts as a user gesture and allows the sound of the page."""
+    tv = tv_at(ip); tv.connect()
+    try: ask(tv.open_url, url)
+    except BaseException: tv.close(); raise
+    def press():
         try:
-            while True:
-                m = self.ws.recv(); i = m.get("id")
-                if i not in self.cb: continue
-                cb, sub = self.cb[i]
-                if not sub: self.cb.pop(i, None)
-                if m.get("type") == "error": cb(None, m.get("error"))
-                else: cb(m.get("payload", {}), None)
-        except Exception: pass
-        with self.plock: p, self.ptr = self.ptr, None
-        if p: p.kill()
-        if self.on_close: self.on_close()
-
-    def call(self, uri, payload=None, cb=None, sub=False):
-        with self.lock:
-            self.n += 1; i = f"c{self.n}"
-            if cb: self.cb[i] = (cb, sub)
-            try: self.ws.send({"type": "subscribe" if sub else "request", "id": i, "uri": "ssap://" + uri, "payload": payload or {}})
-            except Exception: self.cb.pop(i, None); raise
-        return i
-
-    def _ptr_open(self):
-        ev = threading.Event(); out = {}
-        self.call("com.webos.service.networkinput/getPointerInputSocket", None, lambda p, e: (out.update(p=p), ev.set()))
-        ev.wait(3)
-        u = (out.get("p") or {}).get("socketPath")
-        if not u: raise OSError(tr("no input socket"))
-        ws = WS(self.ip, 3001, "/" + u.split("/", 3)[3]); ws.s.settimeout(None)
-        try:
-            for lvl, opt, val in ((socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1), (socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 4), (socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 2),
-                                  (socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3), (socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 10000)):
-                ws.s.setsockopt(lvl, opt, val)
-        except (OSError, AttributeError): pass
-        def rx():       # answers the pings of the TV and notices when it closes, so the next send opens another
-            try:
-                while True:
-                    try: ws.recv()
-                    except ValueError: pass
-            except Exception: pass
-            with self.plock:
-                if self.ptr is ws: self.ptr = None
-            ws.kill()
-        threading.Thread(target=rx, daemon=True).start()
-        return ws
-
-    def _ptr_get(self):
-        """Pointer socket ready to use. Opening one may be slow and does not hold who already has a socket.
-        The TV sends a ping about every 22 s, so after 60 s without any frame the socket is taken as dead."""
-        ws = self.ptr
-        if ws is not None and time.time() - ws.last < 60: return ws
-        with self.olock:
-            ws = self.ptr
-            if ws is not None and time.time() - ws.last < 60: return ws
-            if ws is not None: ws.kill()
-            ws = self._ptr_open()
-            with self.plock: self.ptr = ws
-            return ws
-
-    def _ptr_send(self, text):
-        """Sends through the pointer socket, opened on demand and once more if the connection dropped. Safe across threads."""
-        for attempt in (1, 2):
-            ws = None
-            try:
-                ws = self._ptr_get(); ws.send_text(text); return
-            except Exception:
-                if ws is not None:
-                    with self.plock:
-                        if self.ptr is ws: self.ptr = None
-                    ws.kill()
-                if attempt == 2 or self.closed: raise
-
-    def key(self, name, on_err=None):
-        """Queues a remote key: they go out one at a time, in the order of the requests. A key that waited more than 2 s for a slow TV
-        is dropped, instead of going out late and in a burst. on_err receives any failure."""
-        self.kq.put((name, time.time(), on_err))
-        if self.kt is None or not self.kt.is_alive():
-            self.kt = threading.Thread(target=self._key_loop, daemon=True); self.kt.start()
-
-    def _key_loop(self):
-        while not self.closed:
-            try: name, t, cb = self.kq.get(timeout=30)
-            except queue.Empty: return              # the next key starts it again
-            if name is None: return
-            try:
-                if time.time() - t > 2: raise OSError(tr("the TV was slow and the key was dropped"))
-                self.button(name)
-            except Exception as e:
-                if cb:
-                    try: cb(e)
-                    except Exception: pass
-
-    def button(self, name):
-        """Remote key, such as UP, ENTER, BACK, HOME, EXIT, MENU, RED or 0 to 9."""
-        self._ptr_send(f"type:button\nname:{name}\n\n")
-
-    def mouse(self, dx=0, dy=0, click=False, scroll=0):
-        """Virtual mouse of the TV: moves dx, dy pixels, clicks and scrolls. `scroll` counts wheel notches, positive for down.
-        The TV scrolls one notch per message, and a positive dy in the message scrolls UP."""
-        if dx or dy: self._ptr_send(f"type:move\ndx:{int(dx)}\ndy:{int(dy)}\ndown:0\n\n")
-        for _ in range(min(abs(int(scroll)), 6)): self._ptr_send(f"type:scroll\ndx:0\ndy:{-5 if scroll > 0 else 5}\n\n")
-        if click: self._ptr_send("type:click\n\n")
-
-    def call_sync(self, uri, payload=None, timeout=5):
-        """Call that waits for the answer, so not for the interface thread. Returns payload and error."""
-        ev = threading.Event(); out = []
-        i = self.call(uri, payload, lambda p, e: (out.append((p, e)), ev.set()))
-        if ev.wait(timeout) and out: return out[0]
-        with self.lock: self.cb.pop(i, None)
-        return None, NoAnswer(tr("the TV did not answer"))
-
-    def capture(self, timeout=6):
-        """Picture of the TV screen, as the bytes of a 960x540 JPEG. It waits for the TV, so not for the interface thread."""
-        ev = threading.Event(); out = []
-        i = self.call("tv/executeOneShot", {}, lambda p, e: (out.append(p), ev.set()))
-        if not ev.wait(timeout) or not out[0] or not isinstance(out[0].get("imageUri"), str):
-            with self.lock: self.cb.pop(i, None)
-            raise OSError(tr("the TV did not return the screen capture"))
-        uri = out[0]["imageUri"]
-        try:
-            u = urllib.parse.urlparse(uri)
-            if u.scheme != "https" or u.hostname != self.ip: raise OSError(tr("unexpected capture address"))
-            path = u.path + ("?" + u.query if u.query else "")
-            with self._cap_lock:                       # keeping the connection saves the TLS handshake, about 50 of 110 ms
-                for attempt in (1, 2):
-                    try:
-                        if self._cap_conn is None:     # the TV has its own certificate, and only the address it gave on the local network is accepted
-                            self._cap_conn = http.client.HTTPSConnection(self.ip, u.port or 443, context=ssl._create_unverified_context(), timeout=timeout)
-                        self._cap_conn.request("GET", path); r = self._cap_conn.getresponse(); data = r.read(8 << 20)
-                        if r.status != 200: raise OSError(tr("the TV answered {status} to the capture", status=r.status))
-                        return data
-                    except Exception as e:
-                        try: self._cap_conn and self._cap_conn.close()
-                        except Exception: pass
-                        self._cap_conn = None
-                        if attempt == 2: raise OSError(tr("could not download the capture from the TV: {error}", error=e))
-        except OSError: raise
-        except Exception as e: raise OSError(tr("could not download the capture from the TV: {error}", error=e))
-
-    def close(self):
-        self.closed = True; self.kq.put((None, 0, None))
-        for w in (self.ws, self.ptr):
-            if w: w.kill()
-        try: self._cap_conn and self._cap_conn.close()
-        except Exception: pass
-        self._cap_conn = None
-
-
-def wake_on_lan(mac):
-    p = bytes.fromhex(mac.replace(":", "").replace("-", ""))
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        s.sendto(b"\xff" * 6 + p * 16, ("255.255.255.255", 9))
-
-
-def mac_of(ip):
-    try:
-        for l in subprocess.run(["ip", "neigh", "show", ip], capture_output=True, text=True).stdout.split():
-            if len(l) == 17 and l.count(":") == 5: return l
-    except Exception: pass
-    return load_cfg().get("mac")
-
-
-def press_ok(ip):
-    """An OK on the virtual remote counts as a user gesture and allows the sound of the page."""
-    try:
-        tv = TV(ip); tv.connect()
-        for d in (5, 4): time.sleep(d); tv.button("ENTER")
-        tv.close()
-    except Exception as e: print(tr("warning: could not turn on the sound automatically: {error}", error=e), flush=True)
+            for d in (5, 4): time.sleep(d); tv.button("ENTER")
+        except Exception as e: print(tr("warning: could not turn on the sound automatically: {error}", error=e), flush=True)
+        finally: tv.close()
+    threading.Thread(target=press, daemon=True).start()
 
 
 def tv_cmd(ip, args):
     """volume N|up|down | mute [on|off] | hdmi N | off"""
-    ws = tv_connect(ip); c = args[0]; v = args[1] if len(args) > 1 else None
-    if c == "volume" and v in ("up", "down"):
-        ssap(ws, "audio/volume" + v.capitalize())
-    elif c == "volume" and v and v.isdigit():
-        ssap(ws, "audio/setVolume", {"volume": max(0, min(100, int(v)))}); print(tr("Volume: {n}", n=v))
-    elif c == "volume":
-        print(tr("Volume: {n}", n=ssap(ws, "audio/getVolume").get("volumeStatus", {}).get("volume")))
-    elif c == "mute":
-        cur = ssap(ws, "audio/getStatus").get("mute", False)
-        new = {"on": True, "off": False}.get(v, not cur)
-        ssap(ws, "audio/setMute", {"mute": new}); print(tr("Mute: on") if new else tr("Mute: off"))
-    elif c == "hdmi" and v and v.isdigit():
-        ssap(ws, "tv/switchInput", {"inputId": f"HDMI_{v}"}); print(tr("Input: HDMI {n}", n=v))
-    elif c == "off":
-        ssap(ws, "system/turnOff"); print(tr("TV turned off."))
-    else:
-        sys.exit(tr("usage: --tv volume N|up|down | mute [on|off] | hdmi N | off"))
+    tv = tv_at(ip); tv.connect(); c = args[0]; v = args[1] if len(args) > 1 else None
+    try:
+        if c == "volume" and v in ("up", "down"): ask(tv.set_volume, max(0, min(100, (tv.volume()[0] or 0) + (1 if v == "up" else -1))))
+        elif c == "volume" and v and v.isdigit(): ask(tv.set_volume, max(0, min(100, int(v)))); print(tr("Volume: {n}", n=v))
+        elif c == "volume": print(tr("Volume: {n}", n=tv.volume()[0]))
+        elif c == "mute": new = {"on": True, "off": False}.get(v, not tv.volume()[1]); ask(tv.set_mute, new); print(tr("Mute: on") if new else tr("Mute: off"))
+        elif c == "hdmi" and v and v.isdigit(): ask(tv.set_input, tv.input_of(int(v))); print(tr("Input: HDMI {n}", n=v))
+        elif c == "off": ask(tv.turn_off); print(tr("TV turned off."))
+        else: sys.exit(tr("usage: --tv volume N|up|down | mute [on|off] | hdmi N | off"))
+    finally: tv.close()
 
 
 # ---------- capture through the ScreenCast portal ----------
@@ -789,7 +491,7 @@ Flow: ScreenCast portal -> PipeWire -> GStreamer(x264) -> HLS in /dev/shm -> HTT
     a.add_argument("--port", type=int, default=8765)
     a = a.parse_args()
 
-    ip = a.ip or load_cfg().get("ip") or find_tv()
+    ip = a.ip or load_cfg().get("ip") or WebOS.find()
     if not ip: sys.exit(tr("TV not found; give its IP: ./tvcast.py 192.168.x.x"))
     save_cfg(ip=ip)
     if a.tv: return tv_cmd(ip, a.tv)
@@ -826,8 +528,7 @@ Flow: ScreenCast portal -> PipeWire -> GStreamer(x264) -> HLS in /dev/shm -> HTT
             g.kill(); sys.exit(tr("error: {name} ended right after starting (code {code})", name=name, code=p.returncode))
     rc = 0
     try:
-        tv_open_url(ip, url + key + "/")
-        threading.Thread(target=press_ok, args=(ip,), daemon=True).start()
+        open_on_tv(ip, url + key + "/")
         print("@@STARTED\n" + tr("Casting → {url}   (Ctrl+C to stop)", url=url), flush=True)
         rc = g.wait()
         print(tr("warning: the pipeline ended by itself (code {code})", code=g.returncode), flush=True)
