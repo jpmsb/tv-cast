@@ -288,6 +288,8 @@ class PcKeyboardTest(PageTest):
     def test_gesture_help_leaves_after_it_is_learned(self):
         self.js("setTarget('pc');document.querySelector('nav [data-tab=mouse]').click();lsSet('tvtippc',19)"); tip = "getComputedStyle($('#m-tip')).display"; self.assertNotEqual(self.js(tip), "none")
         self.js("for(const t of ['touchstart','touchend']){const o=new Touch({identifier:1,target:pad,clientX:99,clientY:300});pad.dispatchEvent(new TouchEvent(t,{cancelable:true,bubbles:true,touches:t==='touchstart'?[o]:[],targetTouches:t==='touchstart'?[o]:[],changedTouches:[o]}))}"); self.assertEqual(self.js(tip), "none")
+        self.js("$('#m-q').click()"); rows = "[...document.querySelectorAll('#sh-gest .li')].filter(e=>e.offsetParent).map(e=>e.querySelector('.lx span').textContent)"
+        self.assertEqual(self.js(rows), ["Move the cursor", "Click", "Right button", "Scroll", "Enlarge or reduce the page", "Drag"]); self.js("setTarget('tv')"); self.assertEqual(self.js(rows), ["Move the cursor", "Click", "Back", "Scroll"])
 
 
 class ComputerTest(PageTest):
