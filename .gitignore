@@ -6,8 +6,12 @@ __pycache__/
 # Built locally, never committed (see airplay/, airplay-rx/ and rtc/)
 /airplay/doubletake
 /airplay/doubletake.bak
+/airplay/LICENSE.*
 /airplay-rx/uxplay
+/airplay-rx/LICENSE.*
 /rtc/tvcast-rtc
+/dist/
+*.sources
 
 # Logs and editor leftovers
 *.log
