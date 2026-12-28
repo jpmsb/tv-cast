@@ -1,5 +1,13 @@
 {
+ "Allow the terminal (HTTPS link only)": "Permitir o terminal (só pelo link HTTPS)",
+ "{what}, with a terminal": "{what}, com um terminal",
+ "An authorized phone can run any command as your user. Needs the computer control.": "Um celular autorizado pode executar qualquer comando com o seu usuário. Precisa do controle do computador.",
+ "Bluetooth did not answer on the computer": "O Bluetooth não respondeu no computador",
  "Mirror the real screen": "Espelhar a tela real",
+ "Terminal opened": "Terminal aberto",
+ "The phone {ip} opened a terminal on this computer": "O celular {ip} abriu um terminal neste computador",
+ "The terminal is closed": "O terminal está fechado",
+ "Turn it on in the computer app: Connect the phone › Allow the terminal": "Ative no app do computador: Conectar o celular › Permitir o terminal",
  "Virtual monitor": "Monitor virtual",
  "Only one window (experimental)": "Só uma janela (experimental)",
  "Light (weak network)": "Leve (rede fraca)",
