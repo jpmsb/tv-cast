@@ -133,8 +133,10 @@ def system_palette(app):
 
 
 def follow_system(app, retheme):
-    """Reads the desktop colors again when it changes between light and dark."""
-    hints = app.styleHints(); last = hints.colorScheme()
+    """Reads the desktop colors again when it changes between light and dark. Before Qt 6.5 they are only read at the start."""
+    hints = app.styleHints()
+    if not hasattr(hints, "colorScheme"): return None
+    last = hints.colorScheme()
     def update():
         nonlocal last
         global _ORIG_PAL
