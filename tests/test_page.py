@@ -290,6 +290,47 @@ class PcKeyboardTest(PageTest):
         self.js("for(const t of ['touchstart','touchend']){const o=new Touch({identifier:1,target:pad,clientX:99,clientY:300});pad.dispatchEvent(new TouchEvent(t,{cancelable:true,bubbles:true,touches:t==='touchstart'?[o]:[],targetTouches:t==='touchstart'?[o]:[],changedTouches:[o]}))}"); self.assertEqual(self.js(tip), "none")
 
 
+class ComputerTest(PageTest):
+    for _n in [n for n in dir(PageTest) if n.startswith("test_")]: locals()[_n] = None
+    DEVS = [{"id": "/a", "name": "Headset", "icon": "audio-headphones", "paired": True, "on": True, "near": True, "bat": 70}, {"id": "/b", "name": "Pad", "icon": "input-gaming", "paired": False, "on": False, "near": True, "bat": None}]
+
+    def setUp(self):
+        super().setUp(); self.bt = {"ok": True, "ver": 1, "adapter": True, "on": True, "scan": False, "busy": {}, "ask": None, "err": {"n": 0}, "devs": self.DEVS}; self.stat = {"ok": True, "stat": {"host": "pc", "up": 7500, "cpu": 40, "cores": [30, 50], "load": 1.5, "temp": 60, "mem": {"used": 4e9, "total": 8e9, "swap": 0, "swap_total": 0}, "disks": [{"path": "/", "used": 95e9, "total": 100e9}], "net": [1500, 0], "gpu": None, "bat": None, "top": [{"name": "kwin", "cpu": 3.5, "mem": 2e8}]}}
+        self.sent = []; self.core.pc_action = self.pc
+        self.js("apply({...S,pc:{enabled:true,ready:true,info:'',term:true}});document.querySelector('nav button[data-tab=set]').click()")
+
+    def pc(self, d):
+        if d["do"] == "stat": return self.stat
+        if d["do"] == "bt" and "cmd" not in d:
+            end = time.time() + 3
+            while d.get("ver") == self.bt["ver"] and time.time() < end: time.sleep(.03)
+            return dict(self.bt)
+        self.sent.append({k: v for k, v in d.items() if k in ("cmd", "id", "on", "n", "pin", "op", "text")}); return {"ok": True}
+
+    def turn(self, **k): self.bt = {**self.bt, **k, "ver": self.bt["ver"] + 1}
+    def out(self, want): self.until("true"); time.sleep(.25); r, self.sent = self.sent, []; self.assertEqual(r, want)
+
+    def test_status(self):
+        self.js("sheetOpen('#sh-stat')"); self.until("!!stE.cpu"); val = lambda k: self.js(f"stE.{k}.b.textContent+'|'+stE.{k}.s.textContent"); self.assertEqual([val(k) for k in ("cpu", "mem", "disk", "net", "up")], ["40%|Load 1.5", "50%|4.0 GB of 8.0 GB", "95%|5.0 GB free", "↓ 2 KB/s|↑ 0 B/s", "2 h 5 min|pc"])
+        self.assertTrue(self.js("stE.disk.c.classList.contains('hot')&&!stE.mem.c.classList.contains('hot')&&['swap','gpu','bat','disk2'].every(k=>stE[k].c.classList.contains('hide'))")); self.stat = {"ok": False, "auth": False, "error": "not authorized"}; self.until("!$('#st-auth').classList.contains('hide')"); self.assertEqual(self.js("$('#st-i').textContent"), "not authorized")
+
+    def test_bluetooth(self):
+        self.js("sheetOpen('#sh-bt')"); self.until("$('#bt-mine').children.length===1"); self.assertEqual(self.js("$('#bt-mine').textContent+$('#bt-new').textContent"), "HeadsetConnected · battery 70%PadTap to pair")
+        self.js("$('#bt-on').click()"); self.out([]); self.assertEqual(self.js("$('#bt-off b').textContent"), "Headset will disconnect"); self.js("$('#bt-keep').click()"); self.assertTrue(self.js("$('#bt-on').checked")); self.js("$('#bt-on').click();$('#bt-kill').click()"); self.out([{"cmd": "power", "on": False}])
+        self.js("$('#bt-new').children[0].click()"); self.out([{"cmd": "pair", "id": "/b"}]); self.turn(busy={"/b": "pair"}, ask={"n": 3, "id": "/b", "kind": "confirm", "code": "001234"}); self.until("!$('#bt-ask').classList.contains('hide')"); self.assertEqual(self.js("$('#bt-ask code').textContent"), "001234"); self.js("$('#bt-yes').click()"); self.out([{"cmd": "answer", "n": 3, "on": True, "pin": ""}])
+        self.turn(ask=None, busy={}, err={"n": 1, "why": "Failed", "id": "/b", "op": "pair"}); self.until("$('#toast').textContent.startsWith('Pad did not pair')"); self.js("$('#bt-mine').children[0].click()"); self.until("$('#sh-bt1 .shh b').textContent==='Headset'"); self.js("$('#bt1-rm').click()"); self.out([]); self.js("$('#bt1-rm').click()"); self.out([{"cmd": "remove", "id": "/a"}])
+        self.turn(devs=self.DEVS[1:]); self.until("$('#sh-bt1').classList.contains('hide')&&!$('#sh-bt').classList.contains('hide')")
+
+    def test_terminal(self):
+        self.js("window.ES=EventSource;window.EventSource=function(u){this.u=u;this.close=()=>{this.shut=1};this.addEventListener=()=>{};window.last=this};sheetOpen('#sh-term')"); self.until("!!window.last"); self.assertEqual(self.sent.pop(0)["op"], "open"); say = lambda t, g=1, pos=9, **k: self.js(f"last.onmessage({{data:{json.dumps(json.dumps({'g': g, 'pos': pos, 'data': base64.b64encode(t.encode()).decode(), 'reset': False, 'on': True, **k}))}}})")
+        say("hello\r\n$ "); self.until("tm.buffer.active.getLine(0).translateToString(true)==='hello'"); self.js("tm.input('ls');document.querySelector('#tm-k [data-k=up]').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));document.querySelector('#tm-k [data-k=up]').dispatchEvent(new PointerEvent('pointerup',{bubbles:true}))"); time.sleep(.3); self.assertEqual("".join(c["text"] for c in self.sent if c.get("op") == "in"), "ls\x1b[A"); self.sent.clear()
+        self.js("document.querySelector('#tm-k [data-k=ctrl]').click();tm.input('d');tm.input('d')"); time.sleep(.3); self.assertEqual("".join(c["text"] for c in self.sent if c.get("op") == "in"), "\x04d"); self.sent.clear()
+        self.js("sheetClose('#sh-term')"); self.assertEqual(self.js("last.shut"), 1); time.sleep(.4); self.js("sheetOpen('#sh-term')"); self.until("!last.shut"); self.assertTrue(self.js("last.u.endsWith('&at=1:9')")); self.sent.clear()
+        typed = lambda: [c["text"] for c in self.sent if c.get("op") == "in"]; say("\x1b[c", reset=True); time.sleep(.3); self.assertEqual(typed(), []); say("\x1b[c"); self.until("true"); time.sleep(.3); self.assertEqual(len(typed()), 1); self.sent.clear()      # a question in the saved output was already answered
+        say("\r\n".join(map(str, range(200)))); time.sleep(.3); self.js("for(const [t,y] of [['touchstart',300],['touchmove',500]]){const o=new Touch({identifier:1,target:$('#tm-box'),clientX:99,clientY:y});$('#tm-box').dispatchEvent(new TouchEvent(t,{cancelable:true,touches:[o]}))}"); self.assertTrue(self.js("tm.buffer.active.viewportY<tm.buffer.active.baseY"))
+        end = "document.querySelector('#tm-k [data-k=end]').click()"; self.js(end); self.out([]); self.js(end); self.out([{"op": "close"}]); say("", on=False); self.assertFalse(self.js("$('#tm-end').classList.contains('hide')"))
+
+
 class AppsTest(PageTest):
     for _n in [n for n in dir(PageTest) if n.startswith("test_")]: locals()[_n] = None
 
