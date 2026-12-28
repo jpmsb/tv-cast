@@ -310,7 +310,7 @@ class Nav(threading.Thread):
         if s:
             return {"title": s["title"], "pos": int(s["seek"] if s["seek"] is not None else s["pos"]), "dur": int(s["dur"] or 0),
                     "paused": s["state"] == "PAUSED", "tv": True, "buf": s["state"] in ("LOADING", "BUFFERING"), "lvl": 0,
-                    "down": self.svc.down_now}
+                    "down": self.svc.down_now, "src": s["path"]}
         if not C("Player.HasMedia"):
             return None
         try:
@@ -323,7 +323,7 @@ class Nav(threading.Thread):
             path = ""
         down = self.down.look(path, C("Player.Paused")) if progress.ours(path) else None
         return {"title": plain(L("Player.Title") or L("Player.Filename")), "pos": int(pos), "dur": int(dur), "paused": C("Player.Paused"), "tv": False,
-                "buf": C("Player.Caching"), "lvl": num(L("Player.CacheLevel")) if C("Player.Caching") else 0, "down": down}
+                "buf": C("Player.Caching"), "lvl": num(L("Player.CacheLevel")) if C("Player.Caching") else 0, "down": down, "src": path}
 
     def search(self, now, dlg, play):
         """Burst search for sources. If Kodi is waiting for it, it becomes a progress window on the phone."""
@@ -536,6 +536,8 @@ class Nav(threading.Thread):
                 self.svc.recent.drop(d["recent"])
             else:
                 threading.Thread(target=self.svc.go_on, args=(d["recent"], lambda t: self.send(msg=t)), daemon=True).start()
+        elif "torrent" in d:
+            threading.Thread(target=self.svc.open_torrent, args=(str(d["torrent"]), lambda t: self.send(msg=t)), daemon=True).start()
         elif "art" in d:
             self.covers.ask([str(d["art"])], True)
         elif "want" in d:
