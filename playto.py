@@ -192,6 +192,9 @@ async function tick(){if(busy)return;busy=true;const ab=window.AbortController?n
 paused:hold||(v.paused&&v.readyState>2),ready:swap||loading?0:v.readyState,ver,full:full(),noaud:noaud&&!swap,end,err,buf:buffering,load:loading&&started&&!hold,clk:skew===null})});gone=r.status==404?gone+1:0;if(gone&&over)clearInterval(timer);else if(gone==3)setTimeout(stop,0);if(r.ok)for(const c of await r.json()){if(c[0]=='play')P(true);else if(c[0]=='pause')P(false);else if(c[0]=='seek'){show();go(c[1])}else if(c[0]=='aud'){F.aud=c[1];F.naud=c[2];if(!loading)aud(true)}else if(c[0]=='src'){F.aud=c[5];F.naud=c[6];const t=T();show();F.url=c[1];F.remux=c[2];F.dur=c[3]||F.dur;ver=c[4];go.n=(go.n||0)+1;tries=0;base=0;last=t;loading=swap=true;err='';end=false;go(t)}else if(c[0]=='clock')skew=c[1]*1000-Date.now();else if(c[0]=='dl'){dl=c[1];if(dl){document.getElementById('dt').textContent=dl[1];document.getElementById('dn').textContent=dl[2];document.getElementById('db').style.width=dl[0]+'%'}}else if(c[0]=='cues'){C=c[1];cur=null}else if(c[0]=='scale'){F.scale=c[1];lay()}else if(c[0]=='delay'){F.delay=c[1];cur=null}else if(c[0]=='subpos'){F.subpos=c[1];lay()}else if(c[0]=='stop')setTimeout(stop,0)}}catch(e){}busy=false}
 setInterval(sub,100);setInterval(hud,250);setInterval(say,250);timer=setInterval(tick,500);lay();go(F.start);</script>""".replace("@NOW@", html.escape(tr("Current time"))).replace("@TEXTS@", json.dumps({"ends": tr("Ends at {time}"), "bad": tr("The TV could not open this video"), "load": tr("Loading…"), "open": tr("Opening the video…")}).replace("<", "\\u003c"))
 
+# For an address that is no longer valid, as when the video is stopped before the TV opens the page. It closes itself where the browser allows it
+GONE_PAGE = """<!doctype html><meta charset=utf-8><title>TV Cast</title><style>html,body{margin:0;height:100%;background:#000;color:#ebebf0;font-family:sans-serif;cursor:none}body{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}b{font-size:5vh}p{font-size:3vh;opacity:.75;margin:2vh 8vw}</style><b>TV Cast</b><p>@TEXT@</p><script>setTimeout(()=>window.close(),300)</script>""".replace("@TEXT@", html.escape(tr("This video was closed. Choose another one on the phone or on the computer.")))
+
 def down_clean(d):
     """Only the expected numbers of the download progress sent by the Kodi add-on, or None."""
     if not isinstance(d, dict): return None
@@ -407,7 +410,11 @@ class MediaServer:
                 if not _private(self.client_address[0]): self.send_error(403); return None
                 tok = urllib.parse.urlparse(self.path).path.strip("/").split("/")[0].split(".")[0]      # also accepts /token.mp4, since some TVs look at the extension
                 with ms.lock: s = ms.items.get(tok)
-                if s is None: self.send_error(404); return None
+                if s is None:
+                    if self.command == "GET" and "text/html" in self.headers.get("Accept", ""):          # opened as a page, not as a video
+                        b = GONE_PAGE.encode(); self.send_response(200); self.send_header("Content-Type", PageSource.mime); self.send_header("Cache-Control", "no-store"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+                    else: self.send_error(404)
+                    return None
                 return s
 
             def _head(self, code, s, extra, length, mime=None):
@@ -1713,8 +1720,8 @@ class Player:
         with self.lock:
             if self.sess and self.prog["pos"] >= 0.9 * self.prog["dur"]: self.prog["end"] = True      # a stream cut in the middle does not count as watched
 
-    def _drop_later(self, tok):          # gives the page time to fetch the "stop"
-        if tok: t = threading.Timer(4, self.srv.drop, (tok,)); t.daemon = True; t.start()
+    def _drop_later(self, tok, wait=4):          # gives the page time to fetch the "stop", longer if the TV is still opening it
+        if tok: t = threading.Timer(wait, self.srv.drop, (tok,)); t.daemon = True; t.start()
 
     def _start_play(self, dl, gen, src):
         try: dl.play()
@@ -1969,7 +1976,7 @@ class Player:
             if held:                                 # while frozen it would not hear the "stop"
                 try: self.tvcall("system.launcher/close", {"id": self.BROWSER}, None)
                 except PlayError: pass
-            cur[2].send("stop"); self._drop_later(tok); tok = None
+            cur[2].send("stop"); self._drop_later(tok, 4 if cur[2].seen else 30); tok = None
         if tok: self.srv.drop(tok)
         self._set(active=False, state="IDLE" if cur else self.st["state"], pos=0.0)
 
