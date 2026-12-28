@@ -157,8 +157,17 @@ def stop():
 def sources(root, part): return hashlib.sha256(b"\0".join((root / part / n).read_bytes() for n in PARTS[part][1])).hexdigest()
 
 
+def runs(f):
+    """False if it was built for another processor or for libraries that this system does not have."""
+    try: subprocess.run([str(f), "-h"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    except subprocess.TimeoutExpired: pass
+    except OSError: return False
+    r = subprocess.run(["ldd", str(f)], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"}); return "not found" not in r.stdout + r.stderr
+
+
 def reuse(new):
-    """Keeps the parts already built, from the installed copy or from this folder, while their sources are the same."""
+    """Keeps the parts already built, from the installed copy or from this folder, while their sources are the same. The packages
+    of the project come with them."""
     for part, (name, *_) in PARTS.items():
         for n in (name, name + ".sources"): (new / part / n).unlink(missing_ok=True)
         want = sources(new, part)
@@ -166,7 +175,10 @@ def reuse(new):
             f = root / part / name; seal = root / part / (name + ".sources")
             try: same = f.is_file() and (seal.read_text() == want if seal.is_file() else root == SRC and all(f.stat().st_mtime >= (SRC / part / n).stat().st_mtime for n in PARTS[part][1]))
             except OSError: same = False
-            if same: shutil.copy2(f, new / part / name); (new / part / (name + ".sources")).write_text(want); break
+            if not same or not runs(f): continue
+            shutil.copy2(f, new / part / name); (new / part / (name + ".sources")).write_text(want)
+            for x in (root / part).glob("LICENSE.*"): shutil.copy2(x, new / part / x.name)
+            break
 
 
 def wipe(d):
