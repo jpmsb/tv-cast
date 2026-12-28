@@ -1202,7 +1202,7 @@ class Win(QMainWindow):
         self._probe_n = 0; self._cast_live = False; self.cast_stopping = False; self.web = None
         self._recon = None; self._tv_power = None; self._tv_left = None; self._netlog = None
         self.onpower = ""; self.onpower_label = ""; self._tv_was_off = False; self._down_since = self._down_last = 0.0
-        self.files_pref = True; self.files = pcfiles.Files(play=self._play_file)
+        self.files_pref = False; self.files = pcfiles.Files(play=self._play_file)
         self.pc_pref = False; self.pc_key = ""; self.pc = pcremote.PcControl(lambda: ui(self._pc_changed)); self.pwatch = pwfocus.PasswordWatch(); self.pw_pref = self.a11y_mine = False; self.pcgate = pcremote.PairGate(); self.pcask = None
         self._port = (0.0, None); self._scr_lock = threading.Lock(); self._desk = False; self._desk_t = 0.0; self._media_app = ""; self._desk_prev = str(tvcast.load_cfg().get("pc_prim") or "")
         self.pc.tv_out = lambda: (self.tv_port() or ("", 0))[0]; self.pc.tv_on = lambda: bool(self.tv) and self.on_pc_screen(); self.pc_favs = None; self._pc_icons = {}
@@ -1997,7 +1997,7 @@ class Win(QMainWindow):
     def _restore(self, d):
         try:
             self.onpower, self.onpower_label = str(d.get("onpower") or ""), str(d.get("onpower_label") or ""); self.fill_onpower()
-            self.pc_pref = d.get("pcctl") is True; f = d.get("pcfavs"); self.pc_favs = [i for i in f if isinstance(i, str)][:24] if isinstance(f, list) else None; self.pw_pref = d.get("pwdetect") is True; self.a11y_mine = d.get("a11y_mine") is True; self.files_pref = d.get("files") is not False
+            self.pc_pref = d.get("pcctl") is True; f = d.get("pcfavs"); self.pc_favs = [i for i in f if isinstance(i, str)][:24] if isinstance(f, list) else None; self.pw_pref = d.get("pwdetect") is True; self.a11y_mine = d.get("a11y_mine") is True; self.files_pref = d.get("files") is True
             d = migrate_source(d)
             if d.get("encv") != 2: d = {**d, "enc": 1}   # the GPU became the default
             if "preset" in d: self.preset.setCurrentIndex(d["preset"])
