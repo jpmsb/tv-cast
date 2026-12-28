@@ -40,10 +40,12 @@ def source(path, get=_get):
     parts = [urllib.parse.unquote(p) for p in urllib.parse.urlsplit(path).path.split("/")]
     if not t or not t.get("id") or t.get("name") not in parts:
         return None
-    for it in (get("/torrents/") or {}).get("items") or []:
-        if "resume=" + t["id"] in (it.get("path") or ""):
-            return t["id"], it["path"]
-    return t["id"], ""
+    return t["id"], opener(t["id"], get)
+
+
+def opener(i, get=_get):
+    """The address with which Elementum opens a torrent of its list, or an empty text."""
+    return next((it["path"] for it in (get("/torrents/") or {}).get("items") or [] if "resume=" + i in (it.get("path") or "")), "")
 
 
 def address(e, get=_get):
