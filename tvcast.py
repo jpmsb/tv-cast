@@ -43,11 +43,20 @@ def save_cfg(**kw):
 
 
 # ---------- TV discovery ----------
+def search_socket(timeout):
+    """For the search of the TV on the network. The TV answers to the port that asked, so it is a known one, for those who use a firewall."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(timeout)
+    for port in range(8765, 8775):
+        try: s.bind(("", port)); break
+        except OSError: pass
+    return s
+
+
 def find_tv(timeout=4):
     """Looks for a webOS TV by SSDP. Returns its IP or None."""
     msg = ('M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\n'
            'MX: 2\r\nST: urn:lge-com:service:webos-second-screen:1\r\n\r\n').encode()
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(timeout)
+    s = search_socket(timeout)
     try:
         s.sendto(msg, ("239.255.255.250", 1900))      # raises without a network, as right after waking from suspend
         return s.recvfrom(2048)[1][0]
