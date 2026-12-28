@@ -1,0 +1,107 @@
+"""Installer: works only inside the folder of the user, keeps what is not its own and never leaves half a copy."""
+import os; os.environ["TVCAST_LANG"] = "en"
+import argparse, contextlib, io, subprocess, sys, tempfile, unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import elempatch, installer as ins, tvcast
+
+
+class RunningTest(unittest.TestCase):
+    def test_only_the_app_itself_counts(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ins, "TARGET", Path(d)):
+            f = Path(d) / "tvcast_qt.py"; f.write_text("import time; print(1, flush=True); time.sleep(30)"); other = Path(d) / "dev"; other.mkdir(); (other / f.name).write_text(f.read_text())
+            ps = [subprocess.Popen(c, cwd=w, stdout=subprocess.PIPE) for c, w in (([sys.executable, str(f), "--background"], "/"), ([sys.executable, "-B", f.name], d), (["tail", "-f", str(f)], "/"), ([sys.executable, str(other / f.name)], "/"))]
+            try:
+                for p in ps: p.stdout.read(1)
+                self.assertEqual({p for p, _ in ins.running()}, {ps[0].pid, ps[1].pid}); self.assertIn(ps[3].pid, {p for p, _ in ins.running(False)}); self.assertTrue(ins.stop()); self.assertIsNone(ps[2].poll()); self.assertIsNone(ps[3].poll())
+            finally:
+                for p in ps: p.kill(); p.wait(); p.stdout.close()
+
+
+class InstallerTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); self.home = h = Path(d.name); self.src = h / "download"; self.target = h / ".local/share/tvcast"; self.built = []; self.answers = {}
+        for f in ("tvcast_qt.py", "installer.py", "web/index.html", "kodi/a.py", "kodi/addon.xml", "kodi/__pycache__/a.pyc", *(f"{p}/{n}" for p, v in ins.PARTS.items() for n in v[1])): (self.src / f).parent.mkdir(parents=True, exist_ok=True); (self.src / f).write_text("1")
+        for o, k, v in ((ins, "SRC", self.src), (ins, "TARGET", self.target), (ins, "NEW", self.target.with_name(".tvcast-new")), (ins, "OLD", self.target.with_name(".tvcast-old")), (ins, "elsewhere", lambda: False), (ins, "COMMAND", h / ".local/bin/tvcast"), (ins, "CONFIG", [h / ".config/tvcast.json"]), (tvcast, "CFG", h / ".config/tvcast.json"), (elempatch, "KODI", h / ".kodi"), (ins, "check", lambda: True), (ins, "firewall", lambda: None), (ins, "running", lambda installed=True: []),
+                        (ins, "command", lambda *n: "uxplay" not in n), (ins, "ask", lambda text, default, auto=False: next((v for k, v in self.answers.items() if k in text), default)), (ins.Path, "home", lambda: h), (ins.subprocess, "run", self.build), (ins.subprocess, "Popen", mock.Mock()), (ins.kodilink, "SRC", self.src / "kodi")):
+            p = mock.patch.object(o, k, v); p.start(); self.addCleanup(p.stop)
+        self.args = argparse.Namespace(yes=True, check=False)
+
+    def build(self, cmd, **k): part = Path(cmd[1]).parent; self.built.append(part.name); (part / ins.PARTS[part.name][0]).write_text("binary"); return mock.Mock(returncode=0)
+
+    def go(self, f=None):
+        with contextlib.redirect_stdout(io.StringIO()) as out: r = (f or ins.install)(self.args)
+        self.out = out.getvalue(); return r
+
+    def files(self): return {str(p.relative_to(self.home)) for p in self.home.rglob("*") if p.is_file() and self.src not in p.parents}
+
+    def test_install_and_remove_leave_nothing_behind(self):
+        self.assertEqual(self.go(), 0); f = self.files(); self.assertLessEqual({".local/share/tvcast/tvcast_qt.py", ".local/share/applications/local.tvcast.desktop", ".config/autostart/local.tvcast.desktop", ".local/bin/tvcast", ".kodi/addons/service.tvcast/a.py"}, f); self.assertFalse([x for x in f if "__pycache__" in x])
+        self.assertEqual(self.built, ["rtc"]); self.assertIn(str(self.target), (self.home / ".local/bin/tvcast").read_text()); self.assertIn(str(self.target), (self.home / ".config/autostart/local.tvcast.desktop").read_text())
+        self.assertEqual(self.go(ins.uninstall), 0); self.assertEqual({x for x in self.files() if "tvcast.lock" not in x}, {".config/tvcast.json"}); self.go(); self.answers = {"Delete the settings": True}; self.go(ins.uninstall); self.assertFalse((self.home / ".config/tvcast.json").exists())
+
+    def test_update_keeps_the_built_parts_while_the_sources_are_the_same(self):
+        self.go(); (self.src / "new.py").write_text("2"); (self.src / "kodi/a.py").unlink(); (self.src / "kodi/b.py").write_text("3"); self.go(); self.assertEqual(self.built, ["rtc"]); self.assertTrue((self.target / "new.py").exists()); self.assertFalse((self.target / "kodi/a.py").exists())
+        (self.src / "rtc/main.go").write_text("2"); self.go(); self.assertEqual(self.built, ["rtc", "rtc"])
+
+    def test_choices_are_kept(self):
+        tvcast.save_cfg(gui={"autostart": False, "x": 1}); self.go(); self.assertEqual(tvcast.load_cfg()["gui"], {"autostart": False, "x": 1}); self.assertFalse((self.home / ".config/autostart/local.tvcast.desktop").exists())
+
+    def test_never_takes_the_place_of_something_else(self):
+        self.target.mkdir(parents=True); (self.target / "mine").write_text("x"); self.assertRaises(OSError, self.go); self.assertEqual((self.target / "mine").read_text(), "x"); self.assertEqual(self.go(ins.uninstall), 1); self.assertTrue((self.target / "mine").exists())
+        (self.target / "mine").unlink(); self.target.rmdir(); c = self.home / ".local/bin/tvcast"; c.parent.mkdir(parents=True); c.write_text("other"); self.go(); self.assertEqual(c.read_text(), "other"); self.go(ins.uninstall); self.assertEqual(c.read_text(), "other")
+
+    def test_interruption_keeps_a_whole_copy(self):
+        self.go(); (self.src / "tvcast_qt.py").write_text("2")
+        with mock.patch.object(ins, "reuse", side_effect=KeyboardInterrupt): self.assertRaises(KeyboardInterrupt, self.go)
+        self.assertEqual((self.target / "tvcast_qt.py").read_text(), "1"); self.target.rename(ins.OLD); self.go(); self.assertEqual((self.target / "tvcast_qt.py").read_text(), "2"); self.assertEqual([p.name for p in self.target.parent.iterdir() if "tvcast" in p.name], ["tvcast"])
+
+    def test_a_part_that_does_not_build_does_not_stop_the_rest(self):
+        with mock.patch.object(ins.subprocess, "run", return_value=mock.Mock(returncode=1)): self.assertEqual(self.go(), 0)
+        self.assertIn("could not be built", self.out)
+
+    def test_app_that_does_not_close(self):
+        self.go()
+        with mock.patch.object(ins, "running", return_value=[(1, Path("x"))]), mock.patch.object(ins, "stop", return_value=False): self.assertEqual((self.go(), self.go(ins.uninstall)), (1, 1))
+        self.assertTrue((self.target / "tvcast_qt.py").exists())
+
+    def test_links_and_folders_of_the_user_are_left_alone(self):
+        dev = self.home / "dev"; dev.mkdir(); (dev / "addon.xml").write_text("mine"); a = self.home / ".kodi/addons/service.tvcast"; a.parent.mkdir(parents=True); a.symlink_to(dev); c = self.home / ".local/bin/tvcast"; c.parent.mkdir(parents=True); c.symlink_to(self.home / "gone")
+        self.assertEqual(self.go(), 0); self.assertEqual((dev / "addon.xml").read_text(), "mine"); self.assertFalse((self.home / "gone").exists()); self.assertEqual(self.go(ins.uninstall), 0); self.assertTrue(a.is_symlink() and c.is_symlink() and (dev / "addon.xml").exists())
+        for d in (ins.OLD, ins.NEW): d.mkdir(); (d / "mine").write_text("x"); self.assertRaises(OSError, self.go); self.assertTrue((d / "mine").exists()); (d / "mine").unlink(); d.rmdir()
+        self.target.symlink_to(dev); self.assertRaises(OSError, self.go); self.assertEqual(self.go(ins.uninstall), 1); self.assertTrue((dev / "addon.xml").exists())
+
+    @unittest.skipUnless(os.getuid(), "root deletes anything")
+    def test_removal_that_fails_can_be_repeated(self):
+        self.go(); d = self.target / "web"; d.chmod(0o500); self.assertRaises(OSError, self.go, ins.uninstall); self.assertTrue((self.target / ins.MARK).exists()); d.chmod(0o700); self.assertEqual(self.go(ins.uninstall), 0); self.assertFalse(self.target.exists())
+
+    def test_old_binary_in_the_download_is_not_trusted(self):
+        b = self.src / "rtc/tvcast-rtc"; b.write_text("old"); os.utime(b, (1, 1)); self.go(); self.assertEqual(self.built, ["rtc"]); self.assertEqual((self.target / "rtc/tvcast-rtc").read_text(), "binary")
+
+    def test_failure_opens_the_app_again(self):
+        self.go(); ins.subprocess.Popen.reset_mock()
+        with mock.patch.object(ins, "running", return_value=[(1, Path("x"))]), mock.patch.object(ins, "stop", return_value=True), mock.patch.object(ins, "copy", side_effect=OSError("full")): self.assertRaises(OSError, self.go)
+        ins.subprocess.Popen.assert_called_once()
+
+    def test_entry_removed_by_the_user_stays_removed(self): self.go(); f = self.home / ".config/autostart/local.tvcast.desktop"; f.unlink(); self.go(); self.assertFalse(f.exists())
+
+    def test_what_undoes_elementum_is_kept_while_it_is_needed(self):
+        self.go(); k = self.home / ".config/tvcast-elementum"; k.mkdir(); self.answers = {"Delete the settings": True, "Undo the improvements": False}
+        with mock.patch.object(ins, "CONFIG", [k]), mock.patch.object(elempatch, "KEPT", k), mock.patch.object(elempatch, "status", return_value={"state": "on", "can": ["undo"], "pt": True}): self.go(ins.uninstall)
+        self.assertTrue(k.exists())
+
+    def test_package_command_of_each_system(self):
+        real = Path.read_text
+        for ident, like, start in (("opensuse-tumbleweed", "opensuse suse", "sudo zypper install python3-PyQt6"), ("fedora", "", "sudo dnf install python3-pyqt6"), ("ubuntu", "debian", "sudo apt install python3-pyqt6"), ("arch", "", "sudo pacman -Syu --needed python-pyqt6"), ("other", "", "")):
+            with mock.patch.object(ins.Path, "read_text", lambda s, *a, **k: f'ID="{ident}"\nID_LIKE="{like}"\n' if str(s) == "/etc/os-release" else real(s, *a, **k)):
+                with mock.patch.object(ins, "python", return_value=True), mock.patch.object(ins, "typelib", return_value=True), mock.patch.object(ins, "element", return_value=True), mock.patch.object(ins, "ffmpeg", return_value=True): p = ins.needs()
+                self.assertTrue(ins.get([x[4] for x in p]).startswith(start), ident)
+
+    def test_scripts(self):
+        for f in ("install.sh", "uninstall.sh", "rtc/build.sh", "airplay/build.sh", "airplay-rx/build.sh"): self.assertTrue(os.access(ROOT / f, os.X_OK), f); self.assertEqual(os.system(f"sh -n '{ROOT / f}'"), 0)
+
+
+if __name__ == "__main__": unittest.main()
