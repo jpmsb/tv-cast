@@ -42,5 +42,5 @@ class WebCase(unittest.TestCase):
     TOKEN = "t" * 24
 
     def setUp(self):
-        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); self.tmp = Path(d.name); p = mock.patch.object(webui, "TLS_DIR", self.tmp / "tls"); p.start(); self.addCleanup(p.stop)
+        d = tempfile.TemporaryDirectory(ignore_cleanup_errors=True); self.addCleanup(d.cleanup); self.tmp = Path(d.name); p = mock.patch.object(webui, "TLS_DIR", self.tmp / "tls"); p.start(); self.addCleanup(p.stop)
         self.core = Core(); self.web = webui.WebUI(self.core, self.TOKEN, 18800, webui.ensure_cert([])); self.web.start(); self.addCleanup(self.web.stop)
