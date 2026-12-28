@@ -1,5 +1,5 @@
 """AirPlay receiver: the last request wins, also during an automatic restart."""
-import os, sys, time, unittest
+import os, socket, sys, time, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -46,5 +46,19 @@ class ReceiverTest(unittest.TestCase):
         self.cmd = ["sh", "-c", "echo noise; echo noise 2; echo 'Open connections: 1'; echo 'Open connections: 1'; echo last one; exec sleep 30"]
         self.r.restart({}, wait=True); self.assertTrue(self.until(lambda: self.r.state()["last"] == "last one")); self.assertEqual([(s["running"], s["clients"]) for s in told], [(False, 0), (True, 0), (True, 1)])
         self.r.stop(wait=True); n = len(told); self.r.stop(wait=True); self.assertEqual(len(told), n + 1)
+
+class CommandTest(unittest.TestCase):
+    def test_known_ports_when_they_are_free(self):
+        with mock.patch.object(airrecv, "free", return_value=True): self.assertIn("-p 7100", " ".join(airrecv.build_cmd("x", {})))
+        with mock.patch.object(airrecv, "free", return_value=False): self.assertNotIn("-p", airrecv.build_cmd("x", {}))
+
+    def test_connection_just_closed_does_not_count(self):
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 0)); s.listen(); port = s.getsockname()[1]; c = socket.create_connection(("127.0.0.1", port)); a, _ = s.accept(); a.close(); c.recv(1); c.close()
+        self.assertTrue(airrecv.free(port, 1))
+
+    def test_busy_port(self):
+        with socket.socket() as s: s.bind(("", 0)); s.listen(); self.assertFalse(airrecv.free(s.getsockname()[1], 1))
+
 
 if __name__ == "__main__": unittest.main()
