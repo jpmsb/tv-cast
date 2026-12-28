@@ -113,5 +113,11 @@ class CoverTest(unittest.TestCase):
         self.load(); st = {"kind": "focus", "head": "", "title": "t", "path": "", "body": "", "focus": "", "busy": False, "play": None, "dlg": 0, "cur": 0}
         self.w.nav.delta.side_effect = lambda *a: (1, {"msg": (0, ""), "g": 5, "on": True, "app": "on", "items": {}, "st": st}); self.w._pull(); self.assertEqual(self.load(), 2)
 
+    def test_seconds_on_a_button(self):
+        st = {"kind": "buttons", "head": "Elementum", "title": "t", "path": "", "body": "Keep?", "focus": "", "busy": False, "play": None, "dlg": 1, "cur": 11}; seen = []
+        for t in ("Yes (15 s)", "Yes (14 s)"):
+            self.w.nav.delta.side_effect = lambda *a: (1, {"msg": (0, ""), "g": 5, "on": True, "app": "on", "items": {}, "st": {**st, "buttons": [[11, t], [10, "No"]]}}); self.w._pull(); seen.append(([self.w.list.item(i).text() for i in range(self.w.list.count())], id(self.w.list.item(0))))
+        self.assertEqual([s[0] for s in seen], [["Yes (15 s)", "No"], ["Yes (14 s)", "No"]]); self.assertEqual(seen[0][1], seen[1][1])
+
 
 if __name__ == "__main__": unittest.main()
