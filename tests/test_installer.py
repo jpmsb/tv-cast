@@ -48,7 +48,11 @@ class InstallerTest(unittest.TestCase):
         (self.src / "rtc/main.go").write_text("2"); self.go(); self.assertEqual(self.built, ["rtc", "rtc"])
 
     def test_choices_are_kept(self):
-        tvcast.save_cfg(gui={"autostart": False, "x": 1}); self.go(); self.assertEqual(tvcast.load_cfg()["gui"], {"autostart": False, "x": 1}); self.assertFalse((self.home / ".config/autostart/local.tvcast.desktop").exists())
+        tvcast.save_cfg(gui={"autostart": False, "x": 1}); self.go(); self.assertEqual(tvcast.load_cfg()["gui"], {"autostart": False, "x": 1, "files": False}); self.assertFalse((self.home / ".config/autostart/local.tvcast.desktop").exists())
+
+    def test_files_are_asked_once_and_start_off(self):
+        saved = lambda: tvcast.load_cfg()["gui"]["files"]; self.go(); self.assertIs(saved(), False); self.answers = {"files of this computer": True}; self.go(); self.assertIs(saved(), False)
+        tvcast.CFG.unlink(); self.go(); self.assertIs(saved(), True); self.answers = {}; self.go(); self.assertIs(saved(), True)
 
     def test_never_takes_the_place_of_something_else(self):
         self.target.mkdir(parents=True); (self.target / "mine").write_text("x"); self.assertRaises(OSError, self.go); self.assertEqual((self.target / "mine").read_text(), "x"); self.assertEqual(self.go(ins.uninstall), 1); self.assertTrue((self.target / "mine").exists())
