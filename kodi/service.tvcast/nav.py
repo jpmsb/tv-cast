@@ -322,7 +322,7 @@ class Nav(threading.Thread):
         except RuntimeError:
             path = ""
         down = self.down.look(path, C("Player.Paused")) if progress.ours(path) else None
-        return {"title": plain(L("Player.Title") or L("Player.Filename")), "pos": int(pos), "dur": int(dur), "paused": C("Player.Paused"), "tv": False,
+        return {"title": plain(self.svc.name_of("Player.Title", path) if path else L("Player.Title") or L("Player.Filename")), "pos": int(pos), "dur": int(dur), "paused": C("Player.Paused"), "tv": False,
                 "buf": C("Player.Caching"), "lvl": num(L("Player.CacheLevel")) if C("Player.Caching") else 0, "down": down, "src": path}
 
     def search(self, now, dlg, play):
