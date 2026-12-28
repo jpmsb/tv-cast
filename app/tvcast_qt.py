@@ -1683,6 +1683,11 @@ class Win(QMainWindow):
         a = self._media_app
         return {"pc": bool(self.tv_port()), "on": bool(self.tv) and self.on_pc_screen(), "back": self.app_title(a) if a and self.brand.kind(a) != "browser" else ""}
 
+    def keep_media(self):
+        """Notes the app on the TV, to go back to it after the computer."""
+        fg = self.fg["id"] if self.fg else ""
+        if fg and self.brand.kind(fg) not in ("home", "hdmi"): self._media_app = fg
+
     def screen_action(self, show):
         """Switches what the TV shows: "pc" is this computer over HDMI and "media" is what was there before. Blocks for 1 to 3 s, so keep it outside the interface thread."""
         if show not in ("pc", "media"): return {"ok": False, "error": tr("invalid request")}
@@ -1699,9 +1704,7 @@ class Win(QMainWindow):
             if not port: return {"ok": False, "error": tr("Connect the computer to the TV with the HDMI cable")}
             if not pcscreen.enabled(port[0]): return {"ok": False, "error": tr("The TV screen is turned off in the display settings of the computer")}
             if not self.on_pc_screen():
-                fg = self.fg["id"] if self.fg else ""
-                if fg and tv.kind(fg) not in ("home", "hdmi"): self._media_app = fg
-                self.player.park()
+                self.keep_media(); self.player.park()
                 _, e = tv.sync(tv.set_input, tv.input_of(port[1]))
                 if e: self.player.unpark(); return {"ok": False, "error": tr("The TV did not switch inputs: {error}", error=e)}
             self._desk_on(port[0]); return {"ok": True}
