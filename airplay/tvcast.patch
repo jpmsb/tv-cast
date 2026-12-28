@@ -1,0 +1,512 @@
+diff --git a/go.mod b/go.mod
+index a8d0354..b2e28cd 100644
+--- a/go.mod
++++ b/go.mod
+@@ -8,6 +8,7 @@ require (
+ 	github.com/grandcat/zeroconf v1.0.0
+ 	github.com/zalando/go-keyring v0.2.8
+ 	golang.org/x/crypto v0.31.0
++	golang.org/x/sys v0.28.0
+ 	howett.net/plist v1.0.1
+ )
+ 
+@@ -20,6 +21,5 @@ require (
+ 	golang.org/x/mod v0.22.0 // indirect
+ 	golang.org/x/net v0.33.0 // indirect
+ 	golang.org/x/sync v0.10.0 // indirect
+-	golang.org/x/sys v0.28.0 // indirect
+ 	golang.org/x/tools v0.28.0 // indirect
+ )
+diff --git a/internal/airplay/abr.go b/internal/airplay/abr.go
+new file mode 100644
+index 0000000..626ff68
+--- /dev/null
++++ b/internal/airplay/abr.go
+@@ -0,0 +1,113 @@
++package airplay
++
++// tvcast: adaptive bitrate. The sign of congestion is what is still unsent in the socket when the
++// next frame arrives, which is almost zero when the network keeps up.
++
++import (
++	"fmt"
++	"io"
++	"log"
++	"net"
++	"sync"
++	"sync/atomic"
++	"syscall"
++	"time"
++	"unsafe"
++)
++
++const (
++	abrWindow       = time.Second
++	abrLateDelay    = 60 * time.Millisecond  // queue delay from which a frame counts as late
++	abrLateBytes    = 32 << 10               // ceiling of the limit, since the socket buffer bounds the queue
++	abrStallWrite   = 200 * time.Millisecond // one write like this marks the window
++	abrSevereWrite  = 500 * time.Millisecond // and one like this lowers the rate without waiting for a second window
++	abrHold         = 2 * time.Second        // wait between two reductions
++	abrCleanWindows = 3                      // clean windows before going up
++	siocOutqNSD     = 0x894B                 // Linux: bytes not sent yet
++)
++
++type rateControl struct {
++	mu                  sync.Mutex
++	min, max, cur       int // kbps
++	start, lastDrop     time.Time
++	samples, late, good int
++	bad                 int // congested windows in a row
++	stalled, severe     bool
++	apply               func(kbps int)
++}
++
++func newRateControl(maxKbps int, apply func(int)) *rateControl {
++	return &rateControl{min: min(maxKbps, max(1000, maxKbps/4)), max: maxKbps, cur: maxKbps, apply: apply}
++}
++
++// observe takes, for each frame, the bytes that were still unsent and how long the write took.
++func (r *rateControl) observe(now time.Time, unsent int, write time.Duration) {
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	if r.start.IsZero() {
++		r.start = now
++	}
++	limit := min(r.cur*int(abrLateDelay/time.Millisecond)/8, abrLateBytes) // kbps*ms/8 = bytes
++	r.samples++
++	if unsent >= limit || write >= abrLateDelay {
++		r.late++
++	}
++	r.stalled = r.stalled || write >= abrStallWrite
++	r.severe = r.severe || write >= abrSevereWrite
++	if !r.severe && now.Sub(r.start) < abrWindow {
++		return
++	}
++	congested := r.stalled || r.late*4 >= r.samples
++	severe := r.severe
++	r.start, r.samples, r.late, r.stalled, r.severe = now, 0, 0, false, false
++	next := r.cur
++	switch {
++	case congested:
++		r.good, r.bad = 0, r.bad+1
++		// A single stall, such as a Wi-Fi scan, is not enough.
++		if (severe || r.bad >= 2) && now.Sub(r.lastDrop) >= abrHold {
++			next, r.lastDrop = max(r.min, r.cur*7/10), now
++		}
++	default:
++		r.bad = 0
++		r.good++
++		if r.good >= abrCleanWindows {
++			r.good, next = 0, min(r.max, r.cur+max(r.max/10, 1))
++		}
++	}
++	if next != r.cur {
++		log.Printf("[ABR] rate %d -> %d kbps, maximum %d", r.cur, next, r.max)
++		r.cur = next
++		r.apply(next)
++	}
++}
++
++// There is a single encoder per process.
++var activeRate atomic.Pointer[rateControl]
++
++func startRateControl(maxKbps int, w io.Writer) {
++	activeRate.Store(newRateControl(maxKbps, func(kbps int) {
++		// A short write to an almost empty pipe does not block the frames.
++		if _, err := fmt.Fprintf(w, "%d %d\n", kbps, kbps*2/5); err != nil {
++			log.Printf("[ABR] could not adjust the encoder: %v", err)
++		}
++	}))
++}
++
++func unsentBytes(conn net.Conn) int {
++	sc, ok := conn.(syscall.Conn)
++	if !ok {
++		return 0
++	}
++	raw, err := sc.SyscallConn()
++	if err != nil {
++		return 0
++	}
++	var n int32
++	raw.Control(func(fd uintptr) {
++		if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, siocOutqNSD, uintptr(unsafe.Pointer(&n))); errno != 0 {
++			n = 0
++		}
++	})
++	return int(n)
++}
+diff --git a/internal/airplay/abr_test.go b/internal/airplay/abr_test.go
+new file mode 100644
+index 0000000..0468b3f
+--- /dev/null
++++ b/internal/airplay/abr_test.go
+@@ -0,0 +1,77 @@
++package airplay
++
++import (
++	"net"
++	"testing"
++	"time"
++)
++
++func TestRateControl(t *testing.T) {
++	var got []int
++	r := newRateControl(6000, func(k int) { got = append(got, k) })
++	now := time.Unix(1000, 0)
++	feed := func(seconds, unsent int, w time.Duration) {
++		for i := 0; i < seconds*30; i++ {
++			now = now.Add(time.Second / 30)
++			r.observe(now, unsent, w)
++		}
++	}
++	feed(10, 0, time.Millisecond)
++	if len(got) != 0 {
++		t.Fatalf("a good network must not change the rate: %v", got)
++	}
++	feed(20, 200_000, time.Millisecond)
++	if r.cur != r.min || r.min != 1500 {
++		t.Fatalf("expected the minimum, got %d (%v)", r.cur, got)
++	}
++	feed(90, 0, time.Millisecond)
++	if r.cur != 6000 {
++		t.Fatalf("expected to return to the maximum, got %d", r.cur)
++	}
++	one := func(w time.Duration) { now = now.Add(time.Second / 30); r.observe(now, 0, w) }
++	one(300 * time.Millisecond) // a single stall
++	feed(12, 0, time.Millisecond)
++	if r.cur != 6000 {
++		t.Fatalf("a single stall must not lower the rate: %d", r.cur)
++	}
++	one(600 * time.Millisecond)
++	if r.cur != 4200 {
++		t.Fatalf("a severe stall must lower the rate at once: %d", r.cur)
++	}
++	// High ceiling: the queue that fits in the socket must be enough to lower the rate.
++	high := newRateControl(20000, func(int) {})
++	for i := 0; i < 150; i++ {
++		now = now.Add(time.Second / 30)
++		high.observe(now, 74<<10, 40*time.Millisecond)
++	}
++	if high.cur >= 20000 {
++		t.Fatal("the rate must also fall with a high ceiling")
++	}
++}
++
++func TestUnsentBytes(t *testing.T) {
++	l, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer l.Close()
++	done := make(chan net.Conn, 1)
++	go func() { c, _ := l.Accept(); done <- c }()
++	c, err := net.Dial("tcp", l.Addr().String())
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer c.Close()
++	peer := <-done
++	defer peer.Close()
++	c.SetWriteDeadline(time.Now().Add(300 * time.Millisecond))
++	buf := make([]byte, 1<<20)
++	for i := 0; i < 64; i++ { // the other side does not read, so the queue must grow
++		if _, err := c.Write(buf); err != nil {
++			break
++		}
++	}
++	if n := unsentBytes(c); n <= 0 {
++		t.Fatalf("expected bytes in the queue, got %d", n)
++	}
++}
+diff --git a/internal/airplay/audio.go b/internal/airplay/audio.go
+index b66b384..94c1cac 100644
+--- a/internal/airplay/audio.go
++++ b/internal/airplay/audio.go
+@@ -197,7 +197,9 @@ func StartAudioCapture(ctx context.Context, testTone bool, codec AudioCodec) (*A
+ 			cancel()
+ 			return nil, fmt.Errorf("no PulseAudio monitor source found")
+ 		}
+-		srcArgs = []string{"pulsesrc", fmt.Sprintf("device=%s", monitor)}
++		// tvcast: small buffers in pulsesrc. The default of 200 ms leaves the age of the audio frame near
++		// the limit of 85 ms, and the sender starts to drop everything as late.
++		srcArgs = []string{"pulsesrc", fmt.Sprintf("device=%s", monitor), "buffer-time=30000", "latency-time=5000", "provide-clock=false"}
+ 		dbg("[AUDIO] using pulsesrc device=%s", monitor)
+ 	} else if exec.Command("gst-inspect-1.0", "pipewiresrc").Run() == nil {
+ 		srcArgs = []string{"pipewiresrc"}
+diff --git a/internal/airplay/capture.go b/internal/airplay/capture.go
+index ce30697..42aab44 100644
+--- a/internal/airplay/capture.go
++++ b/internal/airplay/capture.go
+@@ -9,6 +9,7 @@ import (
+ 	"os"
+ 	"os/exec"
+ 	"runtime"
++	"slices"
+ 	"sort"
+ 	"strconv"
+ 	"strings"
+@@ -239,7 +240,30 @@ func PrepareCapture(ctx context.Context, cfg CaptureConfig) (*CapturePreparation
+ 		}
+ 		defer os.Remove(marker)
+ 	}
+-	nodeID, pwFd, dbusConn, _, err := requestScreencast(ctx, cfg.ShowCursor, &preparation.streamSize)
++	var (
++		nodeID   uint32
++		pwFd     *os.File
++		dbusConn *dbus.Conn
++		err      error
++	)
++	if ext := os.Getenv("TVCAST_PW_FD"); ext != "" {
++		// tvcast: the caller has already created the capture, so no other dialog opens.
++		var fdNum, node, w, h int
++		if _, e := fmt.Sscan(ext, &fdNum); e != nil || fdNum < 3 {
++			return nil, fmt.Errorf("invalid TVCAST_PW_FD: %q", ext)
++		}
++		fmt.Sscan(os.Getenv("TVCAST_PW_NODE"), &node)
++		fmt.Sscan(os.Getenv("TVCAST_PW_W"), &w)
++		fmt.Sscan(os.Getenv("TVCAST_PW_H"), &h)
++		if node <= 0 {
++			return nil, fmt.Errorf("missing TVCAST_PW_NODE")
++		}
++		nodeID, pwFd = uint32(node), os.NewFile(uintptr(fdNum), "pipewire-remote")
++		preparation.streamSize = [2]int{w, h}
++		dbusConn, err = dbus.ConnectSessionBus() // only for the life cycle that the rest of the code expects
++	} else {
++		nodeID, pwFd, dbusConn, _, err = requestScreencast(ctx, cfg.ShowCursor, &preparation.streamSize)
++	}
+ 	if err != nil {
+ 		preparation.Close()
+ 		return nil, fmt.Errorf("screencast portal: %w", err)
+@@ -900,7 +924,8 @@ func buildVAWaylandVideoPipeline(fd int, nodeID uint32, fps int, encoder encoder
+ 	args := append([]string{"--quiet"}, source...)
+ 	// Desktop pixels are square. Without this constraint, the VA transform can
+ 	// negotiate the minimum of its PAR range and fail to calculate borders.
+-	args = appendGstStage(args, gstStage{"video/x-raw(ANY),pixel-aspect-ratio=1/1"})
++	// tvcast: without ANY, the portal gives the frames in common memory. Importing the DMA-BUF directly caused pink flashes on Broadwell.
++	args = appendGstStage(args, gstStage{"video/x-raw,pixel-aspect-ratio=1/1"})
+ 	// Force a fresh surface even when the source already matches the output.
+ 	// Downstream retains the converted surface instead of another portal buffer.
+ 	args = appendGstStage(args, gstStage{"vapostproc", "disable-passthrough=true", "add-borders=true"})
+@@ -941,6 +966,10 @@ func startPreparedWaylandCapture(ctx context.Context, cfg CaptureConfig, encoder
+ 	// The encoded dimensions are capped to the receiver's advertised display size
+ 	// when available. The actual result is read back from the codec SPS downstream.
+ 	const pwFdNum = 3
++	// tvcast: never enlarges the capture, since the TV does it. From 1366x768 to 1080p, x264 used twice the CPU.
++	if streamSize[0] > 0 && streamSize[1] > 0 && (cfg.MaxWidth <= 0 || streamSize[0] <= cfg.MaxWidth) && (cfg.MaxHeight <= 0 || streamSize[1] <= cfg.MaxHeight) {
++		cfg.MaxWidth, cfg.MaxHeight = streamSize[0], streamSize[1]
++	}
+ 	var gstArgs []string
+ 	if len(encoderParts.parts) > 0 && encoderParts.parts[0] == "vah264enc" && hasGstElement("vapostproc") {
+ 		gstArgs = buildVAWaylandVideoPipeline(pwFdNum, nodeID, fps, encoderParts, cfg.MaxWidth, cfg.MaxHeight, timestampedOutput)
+@@ -950,7 +979,7 @@ func startPreparedWaylandCapture(ctx context.Context, cfg CaptureConfig, encoder
+ 		hasCompositor := streamSize[0] > 0 && streamSize[1] > 0 && hasGstElement("compositor")
+ 
+ 		var beforeConvert []gstStage
+-		if hasGstElement("vapostproc") {
++		if false && hasGstElement("vapostproc") { // tvcast: avoids VA-API, which is unreliable with the iHD driver
+ 			beforeConvert = append(beforeConvert, gstStage{"vapostproc"})
+ 		} else {
+ 			log.Printf("[CAPTURE] vapostproc unavailable, using software conversion")
+@@ -958,6 +987,13 @@ func startPreparedWaylandCapture(ctx context.Context, cfg CaptureConfig, encoder
+ 
+ 		var afterScale []gstStage
+ 		if hasCompositor {
++			if os.Getenv("TVCAST_PW_FIT") != "" {
++				// tvcast: the window changes size during the cast, so each frame is fitted with borders to the fixed output size.
++				beforeConvert = append(beforeConvert,
++					gstStage{"videoscale", "add-borders=true"},
++					gstStage{fmt.Sprintf("video/x-raw,width=%d,height=%d,pixel-aspect-ratio=1/1", streamSize[0], streamSize[1])},
++				)
++			}
+ 			beforeConvert = append(beforeConvert,
+ 				gstStage{"compositor", "force-live=true", "ignore-inactive-pads=true", "background=black"},
+ 				gstStage{fmt.Sprintf("video/x-raw,width=%d,height=%d,framerate=%d/1", streamSize[0], streamSize[1], fps)},
+@@ -979,6 +1015,25 @@ func startPreparedWaylandCapture(ctx context.Context, cfg CaptureConfig, encoder
+ 
+ 	dbg("[CAPTURE] gst-launch-1.0 (wayland) %s", strings.Join(gstArgs, " "))
+ 	cmd := exec.CommandContext(captureCtx, "gst-launch-1.0", gstArgs...)
++	// tvcast: for the adaptive bitrate, gstrun.py can change the rate while it runs.
++	activeRate.Store(nil)
++	var rateIn io.WriteCloser
++	var err error
++	// Only the encoders that gstrun.py can adjust. The others stay with gst-launch.
++	adjustable := slices.ContainsFunc(gstArgs, func(a string) bool { return a == "vah264enc" || a == "vah264lpenc" || a == "x264enc" })
++	if helper := os.Getenv("TVCAST_GSTRUN"); helper != "" && adjustable {
++		args := gstArgs
++		if len(args) > 0 && args[0] == "--quiet" {
++			args = args[1:]
++		}
++		cmd = exec.CommandContext(captureCtx, "python3", append([]string{"-I", helper}, args...)...)
++		if rateIn, err = cmd.StdinPipe(); err != nil {
++			cancel()
++			pwFd.Close()
++			dbusConn.Close()
++			return nil, fmt.Errorf("gst stdin pipe: %w", err)
++		}
++	}
+ 	cmd.ExtraFiles = []*os.File{pwFd}
+ 
+ 	stdout, err := cmd.StdoutPipe()
+@@ -999,6 +1054,9 @@ func startPreparedWaylandCapture(ctx context.Context, cfg CaptureConfig, encoder
+ 	}
+ 	pwFd.Close() // child inherited it
+ 
++	if rateIn != nil {
++		startRateControl(captureBitrateKbps(cfg), rateIn)
++	}
+ 	go logStderr("GST", stderr)
+ 
+ 	capture := &ScreenCapture{
+@@ -1328,6 +1386,7 @@ func selectGstEncoderWithProbe(cfg CaptureConfig, hasElement func(string) bool,
+ 			result: encoderResult{rawFormat: "NV12", codec: VideoCodecH264, parts: []string{
+ 				"vah264enc",
+ 				fmt.Sprintf("bitrate=%d", bitrate),
++				fmt.Sprintf("cpb-size=%d", bitrate*2/5), // tvcast: limits bursts to 0.4 s, since they become delay on Wi-Fi
+ 				fmt.Sprintf("key-int-max=%d", keyframeInterval),
+ 				"b-frames=0",
+ 				"rate-control=cbr",
+@@ -1352,7 +1411,7 @@ func selectGstEncoderWithProbe(cfg CaptureConfig, hasElement func(string) bool,
+ 			result: encoderResult{rawFormat: "I420", codec: VideoCodecH264, parts: []string{
+ 				"x264enc",
+ 				"tune=zerolatency",
+-				"speed-preset=superfast",
++				"speed-preset=ultrafast", // tvcast: about 30% less CPU than superfast
+ 				fmt.Sprintf("bitrate=%d", bitrate),
+ 				fmt.Sprintf("vbv-buf-capacity=%d", vbvBuf),
+ 				fmt.Sprintf("key-int-max=%d", keyframeInterval),
+diff --git a/internal/airplay/capture_test.go b/internal/airplay/capture_test.go
+index d517c78..7ccd426 100644
+--- a/internal/airplay/capture_test.go
++++ b/internal/airplay/capture_test.go
+@@ -822,7 +822,7 @@ func TestVAWaylandPipelineKeepsFramesInVAMemory(t *testing.T) {
+ 				t.Errorf("VA pipeline must not copy or process portal frames on the CPU: %s", joined)
+ 			}
+ 		}
+-		for _, required := range []string{"keepalive-time=33", "always-copy=false", "disable-passthrough=true", "add-borders=true", "video/x-raw(ANY),pixel-aspect-ratio=1/1", "video/x-raw(memory:VAMemory),format=NV12"} {
++		for _, required := range []string{"keepalive-time=33", "always-copy=false", "disable-passthrough=true", "add-borders=true", "video/x-raw,pixel-aspect-ratio=1/1", "video/x-raw(memory:VAMemory),format=NV12"} {
+ 			if !strings.Contains(joined, required) {
+ 				t.Errorf("VA pipeline is missing %q: %s", required, joined)
+ 			}
+diff --git a/internal/airplay/compatibility.go b/internal/airplay/compatibility.go
+index bb7780c..36f0e74 100644
+--- a/internal/airplay/compatibility.go
++++ b/internal/airplay/compatibility.go
+@@ -2,6 +2,7 @@ package airplay
+ 
+ import (
+ 	"fmt"
++	"os"
+ 	"strconv"
+ 	"strings"
+ )
+@@ -91,6 +92,11 @@ func compatibilityForReceiver(info *ReceiverInfo, encrypted, audioEnabled bool)
+ }
+ 
+ func screenAudioCodec(info *ReceiverInfo) (AudioCodec, error) {
++	// tvcast: LG webOS 377.40 announces ALAC but only plays the mirroring audio in AAC-ELD, so that comes first when accepted. TVCAST_AIRPLAY_AACELD=0 restores the original choice.
++	if os.Getenv("TVCAST_AIRPLAY_AACELD") != "0" && info != nil && info.Manufacturer == "LG" &&
++		(info.SupportedFormats.ScreenStream == 0 || info.SupportsAudioFormat("screenStream", screenAudioFormatAACELD44100Stereo)) {
++		return AudioCodecAACELD, nil
++	}
+ 	if info == nil || info.SupportedFormats.ScreenStream == 0 {
+ 		return AudioCodecALAC, nil
+ 	}
+diff --git a/internal/airplay/compatibility_test.go b/internal/airplay/compatibility_test.go
+index 8ac32de..80376c7 100644
+--- a/internal/airplay/compatibility_test.go
++++ b/internal/airplay/compatibility_test.go
+@@ -184,6 +184,15 @@ func TestScreenAudioCodecUsesAdvertisedFormatMask(t *testing.T) {
+ 	}
+ }
+ 
++// tvcast: LG does not tell the formats and only plays AAC-ELD when mirroring.
++func TestScreenAudioCodecForLG(t *testing.T) {
++	info := &ReceiverInfo{Manufacturer: "LG"}
++	policy, err := compatibilityForReceiver(info, false, true)
++	if err != nil || policy.audioCodec != AudioCodecAACELD {
++		t.Fatalf("LG without a mask: codec = %v, error = %v", policy.audioCodec, err)
++	}
++}
++
+ func TestUnsupportedScreenAudioFormatDoesNotBlockVideoOnlySession(t *testing.T) {
+ 	info := &ReceiverInfo{SupportedFormats: StreamFormats{ScreenStream: 0x800000}}
+ 	policy, err := compatibilityForReceiver(info, false, false)
+diff --git a/internal/airplay/event_channel.go b/internal/airplay/event_channel.go
+index f77d692..ec962d7 100644
+--- a/internal/airplay/event_channel.go
++++ b/internal/airplay/event_channel.go
+@@ -226,7 +226,8 @@ func readEventRequest(reader *bufio.Reader) (eventRequest, error) {
+ 		}
+ 	}
+ 	if !hasCSeq {
+-		return eventRequest{}, fmt.Errorf("event request omitted CSeq")
++		// tvcast: LG 377.40 sends volume events without CSeq. Answers 200 instead of dropping the channel.
++		dbg("[EVENT] request without CSeq: %q", requestLine)
+ 	}
+ 
+ 	request.bodyLength = contentLength
+diff --git a/internal/airplay/mirror.go b/internal/airplay/mirror.go
+index d58a3e1..676f7b4 100644
+--- a/internal/airplay/mirror.go
++++ b/internal/airplay/mirror.go
+@@ -1867,9 +1867,13 @@ func (s *MirrorSession) sendCodecFrame(payload []byte, ntpTimestamp uint64, code
+ 
+ 	bufs := net.Buffers{header[:], payload}
+ 	s.dataMu.Lock()
+-	s.dataConn.SetWriteDeadline(time.Now().Add(1 * time.Second))
++	s.dataConn.SetWriteDeadline(time.Now().Add(sendTimeout))
++	writeStarted := time.Now()
+ 	_, err := bufs.WriteTo(s.dataConn)
+ 	s.dataMu.Unlock()
++	if err != nil {
++		logSendFailure(time.Since(writeStarted), err)
++	}
+ 	return err
+ }
+ 
+@@ -1945,7 +1949,11 @@ func (s *MirrorSession) sendFrame(auData []byte, isKeyframe bool, networkTimesta
+ 	bufs := net.Buffers{header[:], framePayload}
+ 	writeStarted := time.Now()
+ 	s.dataMu.Lock()
+-	s.dataConn.SetWriteDeadline(time.Now().Add(2 * time.Second))
++	rate, unsent := activeRate.Load(), 0
++	if rate != nil {
++		unsent = unsentBytes(s.dataConn)
++	}
++	s.dataConn.SetWriteDeadline(time.Now().Add(sendTimeout))
+ 	_, err := bufs.WriteTo(s.dataConn)
+ 	writeEnded := time.Now()
+ 	reportSlowWrite := writeEnded.Sub(writeStarted) >= 25*time.Millisecond &&
+@@ -1954,7 +1962,11 @@ func (s *MirrorSession) sendFrame(auData []byte, isKeyframe bool, networkTimesta
+ 		s.lastSlowWriteLog = writeEnded
+ 	}
+ 	s.dataMu.Unlock()
++	if rate != nil {
++		rate.observe(writeEnded, unsent, writeEnded.Sub(writeStarted))
++	}
+ 	if err != nil {
++		logSendFailure(writeEnded.Sub(writeStarted), err)
+ 		dbg("[SEND] write error on frame seq=%d: %v", s.frameSeq, err)
+ 	} else if reportSlowWrite {
+ 		dbg("[SEND] video frame seq=%d spent %v waiting for/local-writing to the TCP socket", s.frameSeq, writeEnded.Sub(writeStarted))
+diff --git a/internal/airplay/send_timeout.go b/internal/airplay/send_timeout.go
+new file mode 100644
+index 0000000..9e01bf8
+--- /dev/null
++++ b/internal/airplay/send_timeout.go
+@@ -0,0 +1,14 @@
++package airplay
++
++import (
++	"log"
++	"time"
++)
++
++// tvcast: how long to wait for the network or the TV. With the original 2 s, short Wi-Fi pauses ended the mirroring.
++const sendTimeout = 5 * time.Second
++
++// logSendFailure tells at once, before the session cleanup. tvcast uses this line to decide whether to reconnect.
++func logSendFailure(blocked time.Duration, err error) {
++	log.Printf("[NET] sending stopped after %.1f s: %v", blocked.Seconds(), err)
++}
