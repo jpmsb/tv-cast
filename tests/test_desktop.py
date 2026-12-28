@@ -30,6 +30,37 @@ class SliderTest(unittest.TestCase):
         got = []; self.s.stepped.connect(lambda: got.append(1)); self.s.setValue(500); QTest.qWait(500); self.assertEqual(got, [])
 
 
+class ElementumTest(unittest.TestCase):
+    def setUp(self):
+        self.st = {"state": "off", "part": False, "can": ["apply"], "pt": True}; self.cfg = {}; self.ran = []; w = self.win = mock.Mock(); w.elem_state.side_effect = lambda now=False: self.st; w.elem_run.side_effect = lambda k: (self.ran.append(k), (True, "ok"))[1]
+        for k, v in (("load_cfg", lambda: self.cfg), ("save_cfg", lambda **k: self.cfg.update(k))): p = mock.patch.object(qt.tvcast, k, v); p.start(); self.addCleanup(p.stop)
+        self.row = qt.ElementumRow(w)
+
+    def press(self, text): b = self.row.ask; next(x for x in b.buttons() if x.text().replace("&", "") == text).click(); QTest.qWait(1); self.assertIsNone(self.row.ask)
+
+    def test_asks_once_and_stays_available(self):
+        self.row.offer(); self.assertIn("elgatito", self.row.ask.informativeText()); self.press("Not now"); self.assertEqual((self.cfg, self.ran), ({"elem": "no"}, [])); self.row.offer(); self.assertIsNone(self.row.ask)
+        self.assertFalse(self.row.do.isHidden()); self.row.do.click(); self.press("Apply"); self.assertEqual(self.ran, ["apply"])
+
+    def test_asks_again_when_an_update_removed_it(self): self.cfg["elem"] = "yes"; self.row.offer(); self.assertIn("removed", self.row.ask.text()); self.press("Apply"); self.assertEqual(self.ran, ["apply"])
+
+    def test_never_offers_without_reason(self):
+        for change in ({"pt": False}, {"state": "on", "can": ["undo"]}, {"state": "other", "can": []}): self.st = {"state": "off", "can": ["apply"], "pt": True, **change}; self.row.offer(); self.assertIsNone(self.row.ask, change)
+        self.st = None; self.row.offer(); self.row.refresh(); self.assertIsNone(self.row.ask); self.assertTrue(self.row.isHidden())
+
+    def test_not_now_on_an_update_or_after_the_phone_did_it(self):
+        self.cfg["elem"] = "yes"; self.st = {"state": "old", "can": ["apply", "undo"], "pt": True}; self.row.refresh(); self.row.do.click(); self.press("Not now"); self.assertEqual(self.cfg, {"elem": "yes"})
+        self.st = {"state": "off", "can": ["apply"], "pt": True}; self.row.do.click(); self.st = {"state": "on", "can": ["undo"], "pt": True}; self.row.refresh(); QTest.qWait(1); self.assertIsNone(self.row.ask); self.assertEqual((self.cfg, self.ran), ({"elem": "yes"}, []))
+
+    def test_undo_is_confirmed(self): self.st = {"state": "on", "can": ["undo"], "pt": True}; self.row.refresh(); self.assertTrue(self.row.do.isHidden()); self.row.undo.click(); self.press("Not now"); self.assertEqual((self.ran, self.cfg), ([], {})); self.row.undo.click(); self.press("Undo"); self.assertEqual(self.ran, ["undo"])
+
+    def test_result_says_when_kodi_has_to_restart(self):
+        w = mock.Mock(playtab=None)
+        with mock.patch.object(qt.elempatch, "run"), mock.patch.object(qt.koditv, "age", return_value=9.0): self.assertIn("Restart Kodi", qt.Win.elem_run(w, "apply")[1])
+        with mock.patch.object(qt.elempatch, "run", side_effect=PermissionError(13, "Permission denied")): self.assertEqual(qt.Win.elem_run(w, "undo"), (False, "Could not change Elementum: Permission denied"))
+        self.assertEqual(self.cfg, {"elem": "yes"})
+
+
 class PanelTest(unittest.TestCase):
     def test_esc_does_not_hide_it(self):
         d = qt.PanelDialog(); e = QLineEdit(); QVBoxLayout(d).addWidget(e); d.show(); QTest.keyClick(e, Qt.Key.Key_Escape); self.assertTrue(d.isVisible())
