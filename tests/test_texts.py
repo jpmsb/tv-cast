@@ -38,7 +38,7 @@ class TextTest(unittest.TestCase):
     def test_source_is_in_english(self):
         files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard"], capture_output=True, text=True, check=True).stdout.split("\n")
         for f in files:
-            if f.endswith((".py", ".js", ".html", ".css", ".go", ".sh", ".xml", ".json", ".toml")) and not re.search(r"locale/|_locales/|^elementum/|^tests/", f):
+            if f.endswith((".py", ".js", ".html", ".css", ".go", ".sh", ".xml", ".json", ".toml")) and not re.search(r"locale/|_locales/|^elementum/|^tests/|^web/xterm/", f):
                 for n, line in enumerate((ROOT / f).read_text(encoding="utf-8").split("\n"), 1):
                     if 'lang="pt_BR"' in line: continue
                     with self.subTest(f"{f}:{n}"): self.assertNotRegex(line, r"[ãõçáàâêéíóôúÃÕÇÁÂÊÉÍÓÔÚ]|\b(não|nao|para|pela|pelo|quando|também|uma|dos|das|arquivo|pasta|tela|senha|legenda)\b")
