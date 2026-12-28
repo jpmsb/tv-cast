@@ -301,13 +301,28 @@ class DownTest(PageTest):
     for _n in [n for n in dir(PageTest) if n.startswith("test_")]: locals()[_n] = None
 
     def test_line_and_sheet(self):
-        self.js("""window.X={id:'a'.repeat(40),name:'Coyote Vs. Acme (2026)',p:42,size:1e9,rate:4e6,eta:720,off:false,held:false};window.D={on:true,app:'on',g:'g',msg:[0,''],items:{},recent:[],down:[X],st:{kind:'list',title:'Home',path:'',head:'',body:'',focus:'',busy:false,play:null,dlg:false,home:true,n:0,cur:0,lists:[],btns:[]}};
+        self.js("""window.X={id:'a'.repeat(40),name:'Coyote Vs. Acme (2026)',kind:'down',use:false,p:42,size:1e9,rate:4e6,eta:720,off:false,held:false};window.D={on:true,app:'on',g:'g',msg:[0,''],items:{},recent:[],down:[X],st:{kind:'list',title:'Home',path:'',head:'',body:'',focus:'',busy:false,play:null,dlg:false,home:true,n:0,cur:0,lists:[],btns:[]}};
         kLink=()=>{};document.querySelector('nav [data-tab=kodi]').click();kApply(D,true)""")
         line = "$('#k-down').classList.contains('hide')?'':$('#k-down b').textContent+'|'+$('#k-down small').textContent"; self.assertEqual(self.js(line), "Downloading Coyote Vs. Acme (2026)|42.0% · Time left: 12 min · 4.0 MB/s")
         self.js("D.down=[X,{...X,id:'b'.repeat(40),rate:1e6}];kApply(D,true)"); self.assertEqual(self.js(line), "2 downloads in progress|5.0 MB/s")
-        self.js("$('#k-down').click()"); time.sleep(.4); self.js("$('#down-l').children[1].lastChild.click()"); time.sleep(.3); self.assertEqual([(c["id"][0], c["on"]) for c in self.core.calls if c.get("cmd") == "down"], [("b", False)])
-        self.js("D.down=[{...X,off:true,held:true,rate:0}];kApply(D,true)"); self.assertEqual(self.js(line), "Coyote Vs. Acme (2026)|Paused · 42.0%"); self.js("D.down=[{...X,off:true}];kApply(D,true)"); self.assertEqual(self.js(line), "")
-        self.js("D.down=[X];D.st={...D.st,play:{title:'x',pos:1,dur:9,paused:false,tv:false,buf:false,lvl:0,down:{p:1,rate:1,size:1,up:0,seeds:1,eta:1}}};kApply(D,true)"); self.assertEqual(self.js(line), ""); self.js("D.down=[];kApply(D,true)"); time.sleep(.4); self.assertTrue(self.js("$('#sh-down').classList.contains('hide')"))
+        self.js("$('#k-down').click()"); time.sleep(.4); self.js("$('#to-l').children[1].children[1].click()"); time.sleep(.3); self.assertEqual([(c["ids"][0][0], c["then"]) for c in self.core.calls if c.get("cmd") == "tor"], [("b", "pause")])
+        self.js("D.down=[{...X,off:true,held:true,rate:0}];kApply(D,true)"); self.assertEqual(self.js(line), "Coyote Vs. Acme (2026)|Paused · 42.0%"); self.js("D.down=[{...X,off:true}];kApply(D,true)"); self.assertEqual(self.js(line), "Torrents|1 item unfinished · 420.0 MB"); self.js("D.st.home=false;kApply(D,true)"); self.assertEqual(self.js(line), "")
+        self.js("D.down=[X];D.st={...D.st,play:{title:'x',pos:1,dur:9,paused:false,tv:false,buf:false,lvl:0,down:{p:1,rate:1,size:1,up:0,seeds:1,eta:1}}};kApply(D,true)"); self.assertEqual(self.js(line), ""); self.js("D.down=[];kApply(D,true)"); self.assertEqual(self.js("$('#to-i').textContent"), "No torrents in Elementum")
+
+    def test_deleting(self):
+        self.js("""window.X=(c,n,o)=>({id:c.repeat(40),name:n,kind:'done',use:false,p:100,size:5e9,rate:0,eta:null,off:false,held:false,...o});window.D={on:true,app:'on',g:'g',msg:[0,''],items:{},recent:[],free:33e9,down:[X('a','Coyote Vs. Acme (2026)'),X('b','Harry Potter and the Philosopher\\'s Stone S01E02',{kind:'down',p:42,rate:4e6,eta:720}),X('c','Send Help (2026)',{use:true}),X('d','Victorian Psycho (2026)',{kind:'seed'})],
+        st:{kind:'list',title:'Home',path:'',head:'',body:'',focus:'',busy:false,play:null,dlg:false,home:true,n:0,cur:0,lists:[],btns:[]}};kLink=()=>{};document.querySelector('nav [data-tab=kodi]').click();kApply(D,true);sheetOpen('#sh-tor')"""); time.sleep(.4)
+        acts = "[...$('#to-a').children].map(b=>b.textContent).join()"; tap = lambda t: self.js(f"[...$('#to-a').children].find(b=>b.textContent==={t!r}).click()"); kills = lambda: ["".join(i[0] for i in c["ids"]) for c in self.core.calls if c.get("then") == "kill"]; shut = lambda i: f"$('{i}').classList.contains('hide')"
+        self.assertEqual(self.js("$('#to-i').textContent"), "17.1 GB downloaded · 33.0 GB free on the computer"); self.assertEqual(self.js(acts), "Select,Pause all,Delete finished,Delete all"); self.shoot("tor")
+        self.js("$('#to-l').children[2].children[2].click()"); self.assertTrue(self.js(shut("#sh-tdel"))); self.core.reply = {"ok": True, "n": 1}
+        self.js("$('#to-l').children[0].children[2].click()"); time.sleep(.4); self.assertEqual(self.js("$('#td-t').textContent"), "Delete “Coyote Vs. Acme (2026)”?"); self.js("$('#td-y').click()"); self.assertEqual(kills(), []); time.sleep(1); self.shoot("tdel1"); self.js("$('#td-y').click()"); self.until("$('#toast').textContent==='1 torrent deleted'"); self.assertEqual(kills(), ["a"]); self.assertFalse(self.js(shut("#sh-tor")))
+        time.sleep(.6); tap("Delete all"); time.sleep(.4); self.assertEqual(self.js("$('#td-t').textContent"), "Delete 3 torrents?"); self.assertIn("What is in use stays.", self.js("$('#td-i').textContent")); self.js("$('#td-y').click();$('#td-y').click()"); self.assertEqual(kills(), ["a"]); self.shoot("tdel2"); time.sleep(1.4); self.js("$('#td-y').click()"); time.sleep(.8); self.assertEqual(kills(), ["a", "abd"])
+        tap("Select"); self.js("$('#to-l').children[0].firstChild.click();$('#to-l').children[3].firstChild.click()"); self.assertEqual(self.js(acts), "Cancel,All,Delete (2)"); self.shoot("tsel"); tap("Delete (2)"); time.sleep(.4); self.js("$('#td-n').click();$('#to-l').children[1].firstChild.click()"); time.sleep(.6); self.assertEqual(self.js(acts), "Cancel,All,Delete (2)"); self.assertEqual(len(kills()), 2)
+        self.js("D.down=D.down.slice(1);kApply(D,true)"); self.assertEqual(self.js(acts), "Cancel,All,Delete (1)"); tap("Cancel"); self.js("$('#to-l').children[0].firstChild.click()"); self.until(shut("#sh-tor")); self.assertEqual([c["id"][0] for c in self.core.calls if c.get("then") == "play"], ["b"])
+        time.sleep(.4); self.js("sheetOpen('#sh-tor')"); time.sleep(.4); tap("Select"); self.js("sheetClose('#sh-tor')"); time.sleep(.4); self.assertTrue(self.js("toSel===null"))
+
+    def shoot(self, n):
+        if d := os.environ.get("SHOTS"): Path(d, n + ".png").write_bytes(base64.b64decode(self.cdp("Page.captureScreenshot")["data"]))
 
 
 class ElementumTest(PageTest):
