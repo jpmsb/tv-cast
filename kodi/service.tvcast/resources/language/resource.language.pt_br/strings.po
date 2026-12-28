@@ -1,0 +1,381 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: pt_br\n"
+
+msgctxt "#32000"
+msgid "General"
+msgstr "Geral"
+
+msgctxt "#32001"
+msgid "Play videos on the TV"
+msgstr "Enviar vídeos e mídias para a TV"
+
+msgctxt "#32002"
+msgid "Needs the TV Cast app open and connected to the TV. Otherwise the video plays in Kodi."
+msgstr "Precisa do TV Cast aberto e conectado à TV. Funciona com arquivos locais e mídias de add-ons. Sem isso, o vídeo toca no Kodi."
+
+msgctxt "#32010"
+msgid "Opening on the TV…"
+msgstr "Abrindo na TV…"
+
+msgctxt "#32011"
+msgid "Playing on the TV"
+msgstr "Reproduzindo na TV"
+
+msgctxt "#32012"
+msgid "Paused on the TV"
+msgstr "Pausado na TV"
+
+msgctxt "#32013"
+msgid "OK: pause · Left/Right: 10 s · Up/Down: 1 min · C: options · X: stop"
+msgstr "OK: pausar · ←/→: 10 s · ↑/↓: 1 min · C: opções · X: parar"
+
+msgctxt "#32014"
+msgid "Subtitles"
+msgstr "Legenda"
+
+msgctxt "#32015"
+msgid "Audio"
+msgstr "Áudio"
+
+msgctxt "#32016"
+msgid "Continue on this computer"
+msgstr "Continuar neste computador"
+
+msgctxt "#32017"
+msgid "Stop"
+msgstr "Parar"
+
+msgctxt "#32018"
+msgid "None"
+msgstr "Nenhuma"
+
+msgctxt "#32019"
+msgid "Playing in Kodi"
+msgstr "Tocando no Kodi"
+
+msgctxt "#32020"
+msgid "The TV stopped playing"
+msgstr "A TV parou de reproduzir"
+
+msgctxt "#32021"
+msgid "TV Cast was closed"
+msgstr "O TV Cast foi fechado"
+
+msgctxt "#32022"
+msgid "Track"
+msgstr "Faixa"
+
+msgctxt "#32023"
+msgid "Download subtitle"
+msgstr "Baixar legenda"
+
+msgctxt "#32024"
+msgid "No subtitle service is installed in Kodi. Install one in Add-ons > Install from repository > Subtitles."
+msgstr "Nenhum serviço de legendas está instalado no Kodi. Instale um em Add-ons > Instalar do repositório > Legendas."
+
+msgctxt "#32025"
+msgid "This subtitle format cannot be shown on the TV"
+msgstr "Este formato de legenda não pode ser mostrado na TV"
+
+msgctxt "#32026"
+msgid "Buffering…"
+msgstr "Carregando…"
+
+msgctxt "#32027"
+msgid "Ends at %s"
+msgstr "Termina às %s"
+
+msgctxt "#32028"
+msgid "Download finished"
+msgstr "Download concluído"
+
+msgctxt "#32029"
+msgid "%s of %s (%s)"
+msgstr "%s de %s (%s)"
+
+msgctxt "#32030"
+msgid "Time left: %s"
+msgstr "Tempo restante: %s"
+
+msgctxt "#32032"
+msgid "less than 1 min"
+msgstr "menos de 1 min"
+
+msgctxt "#32033"
+msgid "more than a day"
+msgstr "mais de um dia"
+
+msgctxt "#32034"
+msgid "."
+msgstr ","
+
+msgctxt "#32036"
+msgid "Sending %s"
+msgstr "Enviando %s"
+
+msgctxt "#32037"
+msgid "%d sources"
+msgstr "%d fontes"
+
+msgctxt "#32038"
+msgid "1 source"
+msgstr "1 fonte"
+
+msgctxt "#32039"
+msgid "Show the download progress"
+msgstr "Mostrar o andamento do download"
+
+msgctxt "#32040"
+msgid "With an Elementum video on the TV, shows here how much was downloaded, the speed and how long is left. To show it on the TV as well when paused, use the settings of the TV Cast app."
+msgstr "Com um vídeo do Elementum na TV, mostra aqui quanto já baixou, a velocidade e quanto tempo falta. Para mostrar também na TV, ao pausar, use os Ajustes do TV Cast."
+
+msgctxt "#32041"
+msgid "Season %s"
+msgstr "Temporada %s"
+
+msgctxt "#32042"
+msgid "TV shows"
+msgstr "Séries"
+
+msgctxt "#32043"
+msgid "Recently released"
+msgstr "Lançados recentemente"
+
+msgctxt "#32044"
+msgid "Searching for sources"
+msgstr "Buscando fontes"
+
+msgctxt "#32045"
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgctxt "#32046"
+msgid "Preparing the list of sources"
+msgstr "Preparando a lista de fontes"
+
+msgctxt "#32047"
+msgid "%d result"
+msgstr "%d resultado"
+
+msgctxt "#32048"
+msgid "%d results"
+msgstr "%d resultados"
+
+msgctxt "#32049"
+msgid "Searching for sources - %d of %d site"
+msgstr "Buscando fontes - %d de %d site"
+
+msgctxt "#32050"
+msgid "Searching for sources - %d of %d sites"
+msgstr "Buscando fontes - %d de %d sites"
+
+msgctxt "#32051"
+msgid "%d result so far"
+msgstr "%d resultado até agora"
+
+msgctxt "#32052"
+msgid "%d results so far"
+msgstr "%d resultados até agora"
+
+msgctxt "#32053"
+msgid "Asking the sites…"
+msgstr "Consultando os sites…"
+
+msgctxt "#32054"
+msgid "Still waiting for: %s"
+msgstr "Falta: %s"
+
+msgctxt "#32055"
+msgid "Still waiting for: %s and %d more"
+msgstr "Falta: %s e mais %d"
+
+msgctxt "#32056"
+msgid "The list changed in Kodi. Try again"
+msgstr "A lista mudou no Kodi. Tente de novo"
+
+msgctxt "#32057"
+msgid "The window changed in Kodi. Try again"
+msgstr "A janela mudou no Kodi. Tente de novo"
+
+msgctxt "#32058"
+msgid "The screen changed in Kodi. Try again"
+msgstr "A tela mudou no Kodi. Tente de novo"
+
+msgctxt "#32059"
+msgid "No text field is open in Kodi"
+msgstr "Não há campo de texto aberto no Kodi"
+
+msgctxt "#32060"
+msgid "Stop the video on the TV before leaving this screen"
+msgstr "Pare o vídeo da TV antes de sair desta tela"
+
+msgctxt "#32061"
+msgid "First close the window that is open in Kodi (Back)"
+msgstr "Feche antes a janela aberta no Kodi (Voltar)"
+
+msgctxt "#32062"
+msgid "The search only opens from here with the default Kodi skin"
+msgstr "A busca só abre por aqui com o tema padrão do Kodi"
+
+msgctxt "#32063"
+msgid "No video is playing"
+msgstr "Não há vídeo tocando"
+
+msgctxt "#32064"
+msgid "Download subtitles · %s"
+msgstr "Baixar legenda · %s"
+
+msgctxt "#32065"
+msgid "The file of this video had been deleted and will be downloaded again. Press play once more."
+msgstr "O arquivo deste vídeo tinha sido apagado e vai ser baixado de novo. Toque em reproduzir outra vez."
+
+msgctxt "#32070"
+msgid "United States"
+msgstr "Estados Unidos"
+
+msgctxt "#32071"
+msgid "United Kingdom"
+msgstr "Reino Unido"
+
+msgctxt "#32072"
+msgid "Brazil"
+msgstr "Brasil"
+
+msgctxt "#32073"
+msgid "South Korea"
+msgstr "Coreia do Sul"
+
+msgctxt "#32074"
+msgid "Japan"
+msgstr "Japão"
+
+msgctxt "#32075"
+msgid "France"
+msgstr "França"
+
+msgctxt "#32076"
+msgid "Germany"
+msgstr "Alemanha"
+
+msgctxt "#32077"
+msgid "Spain"
+msgstr "Espanha"
+
+msgctxt "#32078"
+msgid "Italy"
+msgstr "Itália"
+
+msgctxt "#32079"
+msgid "Canada"
+msgstr "Canadá"
+
+msgctxt "#32080"
+msgid "Australia"
+msgstr "Austrália"
+
+msgctxt "#32081"
+msgid "Mexico"
+msgstr "México"
+
+msgctxt "#32082"
+msgid "India"
+msgstr "Índia"
+
+msgctxt "#32083"
+msgid "Turkey"
+msgstr "Turquia"
+
+msgctxt "#32084"
+msgid "Russia"
+msgstr "Rússia"
+
+msgctxt "#32085"
+msgid "Denmark"
+msgstr "Dinamarca"
+
+msgctxt "#32086"
+msgid "Sweden"
+msgstr "Suécia"
+
+msgctxt "#32087"
+msgid "Norway"
+msgstr "Noruega"
+
+msgctxt "#32088"
+msgid "Finland"
+msgstr "Finlândia"
+
+msgctxt "#32089"
+msgid "Ireland"
+msgstr "Irlanda"
+
+msgctxt "#32090"
+msgid "Belgium"
+msgstr "Bélgica"
+
+msgctxt "#32091"
+msgid "Netherlands"
+msgstr "Países Baixos"
+
+msgctxt "#32092"
+msgid "Poland"
+msgstr "Polônia"
+
+msgctxt "#32093"
+msgid "Colombia"
+msgstr "Colômbia"
+
+msgctxt "#32094"
+msgid "New Zealand"
+msgstr "Nova Zelândia"
+
+msgctxt "#32095"
+msgid "South Africa"
+msgstr "África do Sul"
+
+msgctxt "#32096"
+msgid "Austria"
+msgstr "Áustria"
+
+msgctxt "#32097"
+msgid "Switzerland"
+msgstr "Suíça"
+
+msgctxt "#32098"
+msgid "Greece"
+msgstr "Grécia"
+
+msgctxt "#32099"
+msgid "Thailand"
+msgstr "Tailândia"
+
+msgctxt "#32100"
+msgid "Czech Republic"
+msgstr "República Tcheca"
+
+msgctxt "#32101"
+msgid "Hungary"
+msgstr "Hungria"
+
+msgctxt "#32102"
+msgid "Iceland"
+msgstr "Islândia"
+
+msgctxt "#32103"
+msgid "Romania"
+msgstr "Romênia"
+
+msgctxt "#32104"
+msgid "Stop the video that is playing before opening another one"
+msgstr "Pare o vídeo que está tocando antes de abrir outro"
+
+msgctxt "#32105"
+msgid "Elementum did not answer. Try again in a moment"
+msgstr "O Elementum não respondeu. Tente de novo em instantes"
+
+msgctxt "#32106"
+msgid "The file of this video is no longer on the computer"
+msgstr "O arquivo deste vídeo não está mais no computador"
