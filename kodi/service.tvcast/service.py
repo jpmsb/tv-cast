@@ -265,7 +265,8 @@ class Service:
         show, title = L("VideoPlayer.TVShowTitle"), self.name_of("VideoPlayer.Title", path)
         code = "S%sE%s" % (L("VideoPlayer.Season").zfill(2), L("VideoPlayer.Episode").zfill(2)) if show and L("VideoPlayer.Episode") else ""
         art = next((a for a in (L("Player.Art(%s)" % k) for k in ("tvshow.poster", "poster", "thumb")) if a and not a.startswith("image://Default")), "")
-        v = {"title": show or recent.tidy(title), "sub": " · ".join(t for t in (code, title if show and title != show else "") if t) or L("VideoPlayer.Year"), "art": art, "hash": "", "file": path.rsplit("/", 1)[-1]}
+        v = {"title": show or recent.tidy(title), "sub": " · ".join(t for t in (code, title if show and title != show else "") if t) or L("VideoPlayer.Year"), "art": art, "hash": "", "file": path.rsplit("/", 1)[-1],
+             "guess": not show and title != L("VideoPlayer.Title")}
         if path.startswith("/"):
             self.video = dict(v, id=recent.key(path), play=path)
         elif progress.ours(path):
@@ -458,7 +459,9 @@ class Service:
             base = os.path.basename(urllib.parse.unquote(urllib.parse.urlparse(path).path).rstrip("/"))
         else:
             base = os.path.basename(path)
-        return t if t and t != base and t != path else (os.path.splitext(base)[0] if base else path)
+        if t and t not in (base, path) and not recent.made_up(t, xbmc.getInfoLabel("Player.FilenameAndPath")):
+            return t
+        return recent.tidy(os.path.splitext(base)[0]) if base else path
 
     def plugin_id(self):
         """ID of the add-on that provided the current media, when Kodi knows it, such as plugin.video.elementum."""
