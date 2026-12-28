@@ -1,6 +1,6 @@
 module tvcast-rtc
 
-go 1.27.5
+go 1.24.0
 
 require (
 	github.com/pion/ice/v4 v4.4.10
