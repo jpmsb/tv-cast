@@ -18,7 +18,7 @@ import i18n
 from i18n import tr, trn
 import pcfiles, tvcast, webui, ytkb, gshort, playto, airrecv, pcremote, pwfocus, netlog, pcscreen
 from qrcode_min import qr_matrix
-import koditv, kodilink, kodiwidget
+import elempatch, koditv, kodilink, kodiwidget
 import secrets
 from concurrent.futures import Future
 
@@ -700,6 +700,39 @@ class SeekSlider(QSlider):
 def play_error(e): return {"ok": False, "error": str(e), "code": getattr(e, "code", "")}
 
 
+class ElementumRow(QWidget):
+    """Optional improvements for the Elementum of this computer. Offered once, and always available here afterwards. `elem` in the settings
+    keeps the answer: "yes", "no" or nothing while it was not asked."""
+    def __init__(self, win):
+        super().__init__(); self.win = win; self.ask = None; self.what = ""; h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); self.lbl = QLabel(""); self.lbl.setObjectName("cap"); self.lbl.setWordWrap(True)
+        self.do = QPushButton(); self.do.clicked.connect(lambda: self.confirm("apply")); self.undo = QPushButton(tr("Undo")); self.undo.clicked.connect(lambda: self.confirm("undo"))
+        h.addWidget(self.lbl, 1); h.addWidget(self.do); h.addWidget(self.undo); self.refresh()
+
+    def refresh(self):
+        st = self.win.elem_state(True); self.setVisible(bool(st))
+        if self.ask and self.what not in (st or {}).get("can", ()): self.ask.close()          # already done from the phone
+        if not st: return
+        self.lbl.setText({"on": tr("Elementum: improvements applied."), "off": tr("Elementum: there are optional improvements for Brazilian Portuguese."), "old": tr("Elementum: there is a new version of the improvements."),
+                          "other": tr("Elementum: the improvements do not work with the installed version.")}[st["state"]])
+        self.do.setText(tr("Update…") if st["state"] == "old" else tr("Apply…")); self.do.setVisible("apply" in st["can"]); self.undo.setVisible("undo" in st["can"])
+
+    def offer(self):
+        """Asks once, and once more if an update of Elementum takes away what had been applied."""
+        st = self.win.elem_state(True); said = tvcast.load_cfg().get("elem")
+        if st and st["pt"] and st["state"] == "off" and said != "no": self.confirm("apply", tr("An update of Elementum removed the improvements. Apply them again?") if said == "yes" else "")
+
+    def confirm(self, what, text=""):
+        if self.ask: return self.ask.raise_()
+        self.what = what; b = self.ask = QMessageBox(QMessageBox.Icon.Question, "Elementum", text or (tr("Apply the optional improvements to Elementum?") if what == "apply" else tr("Undo the improvements and go back to the original files of Elementum?")), parent=self.window())
+        b.setInformativeText(tr("Elementum and Elementum Burst are add-ons by elgatito, under the MIT license, and are not part of TV Cast. The improvements revise the Brazilian Portuguese texts and show the countries in Portuguese, only in the copy installed on this computer. You can undo them at any time."))
+        yes = b.addButton(tr("Apply") if what == "apply" else tr("Undo"), QMessageBox.ButtonRole.AcceptRole); b.addButton(tr("Not now"), QMessageBox.ButtonRole.RejectRole); b.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        def end(_):
+            self.ask = None
+            if b.clickedButton() is yes: self.win.say_toast(self.win.elem_run(what)[1])
+            elif what == "apply" and (self.win.elem_state(True) or {}).get("state") == "off": tvcast.save_cfg(elem="no")
+        b.finished.connect(end); b.open()
+
+
 class PlayWidget(QWidget):
     """Play tab: sends a link, such as YouTube, a video site or a file address, or a file of the PC, for the TV to play by itself."""
     def __init__(self, win):
@@ -768,13 +801,15 @@ class PlayWidget(QWidget):
         if koditv.available():
             h = QHBoxLayout(); self.kst = QLabel(""); self.kst.setObjectName("cap"); self.kst.setWordWrap(True); self.kbtn = QPushButton(); self.kbtn.clicked.connect(self.kodi_install)
             self.kbtn.setToolTip(tr("With the add-on, playing a video in Kodi (local file or add-on media) opens it directly on the TV, and Kodi becomes the remote"))
-            h.addWidget(self.kst, 1); h.addWidget(self.kbtn); v.addLayout(h); self.kodi_refresh()
+            h.addWidget(self.kst, 1); h.addWidget(self.kbtn); v.addLayout(h); self.kodi_refresh(); self.elem = ElementumRow(self.win); v.addWidget(self.elem)
             self.downtv = QCheckBox(tr("Show the download progress on the TV when paused")); self.downtv.setChecked(tvcast.load_cfg().get("down_tv") is True)
             self.downtv.setToolTip(tr("Elementum videos: how much was downloaded, the speed and the time left. In the Kodi panel, the option is in the settings of the TV Cast add-on"))
             self.downtv.clicked.connect(lambda on: (self.win.player.set_down(tv=on), tvcast.save_cfg(down_tv=bool(on)), self.win._web_changed())); v.addWidget(self.downtv)
         v.addStretch(1); self.refresh()
 
-    def showEvent(self, ev): super().showEvent(ev); self.refresh()
+    def showEvent(self, ev):
+        super().showEvent(ev); self.refresh()
+        if getattr(self, "elem", None): self.elem.refresh(); QTimer.singleShot(800, lambda: self.isVisible() and self.elem.offer())
 
     def kodi_refresh(self):
         st = kodilink.installed(); self.kbtn.setText(tr("Update the Kodi add-on") if st is False else tr("Install the Kodi add-on")); self.kbtn.setVisible(not st)
@@ -2370,6 +2405,26 @@ class Win(QMainWindow):
         if w: w.refresh()
         self._web_changed()
 
+    def elem_state(self, now=False):
+        """Improvements for Elementum, or None without Elementum. The files are looked at again after 5 s, or at once with `now`."""
+        if not koditv.available(): return None
+        t = time.monotonic()
+        if now or t - getattr(self, "_elem_t", -9) > 5: self._elem = elempatch.status(); self._elem_t = t
+        return self._elem
+
+    def elem_run(self, what):
+        """Applies or undoes the improvements. Returns whether it worked and the text to show."""
+        try: elempatch.run(what); err = ""
+        except OSError as e: err = str(e.strerror or e)
+        if not err: tvcast.save_cfg(elem="yes" if what == "apply" else "no")
+        row = getattr(getattr(self, "playtab", None), "elem", None)
+        if row: row.refresh()
+        else: self.elem_state(True)
+        self._web_changed()
+        if err: return False, tr("Could not change Elementum: {error}", error=err)
+        t = tr("Improvements applied to Elementum.") if what == "apply" else tr("Elementum is back to the original files.")
+        return True, t + " " + tr("Restart Kodi to see the change.") if koditv.age() is not None else t
+
     def airrx_state(self):
         """AirPlay receiver of this computer, for the phone. It only tells whether there is a PIN."""
         w = getattr(self, "rxtab", None); st = self.airrx.state(); o = w.opts() if w else airrecv.clean(None)
@@ -2658,7 +2713,7 @@ class Win(QMainWindow):
         return {"state": self.state, "status": self.status.text(), "ip": self.ip.text(), "pc_net": self.pc_net(), "volume": self.vol.value(), "mute": self.mute.isChecked(),
                 "inputs": [{"id": d["id"], "label": tr("{name} (computer)", name=d.get("label") or d["id"]) if d["id"] == pcin else d.get("label") or d["id"]} for d in self.inputs], "apps": apps, "fg": self.fg, "err": {"n": self.err_seq, "msg": self.err_msg}, "kb": self.kb, "yt": self.yt_mode(), "theme": self.theme_snapshot(),
                 "https_port": self.web.sport if self.web else None,
-                "airrx": self.airrx_state(), "screen": self.screen_state(), "down_tv": self.player.down_tv if koditv.available() and getattr(self, "player", None) else None,
+                "airrx": self.airrx_state(), "elem": self.elem_state(), "screen": self.screen_state(), "down_tv": self.player.down_tv if koditv.available() and getattr(self, "player", None) else None,
                 "onpower": {"value": self.onpower, "options": self.onpower_options()},
                 "pc": {"enabled": self.pc_pref, "ready": self.pc.ready, "info": self.pc_status()},
                 "files": {"enabled": self.files_pref},
@@ -2693,6 +2748,9 @@ class Win(QMainWindow):
             elif not isinstance(d.get("on"), bool): return {"ok": False, "error": tr("invalid request")}
             elif d["on"] and not self.airrx.available(): return {"ok": False, "error": tr("The AirPlay receiver is not installed on this computer")}
             else: self.rxtab.on.setChecked(d["on"]); self._web_changed()        # the same box of the Receive tab, so it saves and applies the same way
+        elif do == "elem":
+            if d.get("cmd") not in ("apply", "undo"): return {"ok": False, "error": tr("invalid request")}
+            ok, text = self.elem_run(d["cmd"]); return {"ok": True, "text": text} if ok else {"ok": False, "error": text}
         elif do == "onpower":
             if not self.set_onpower(str(d.get("value") or "")): return {"ok": False, "error": tr("invalid option")}
         elif do == "disconnect":
