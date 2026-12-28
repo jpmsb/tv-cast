@@ -415,7 +415,7 @@ class Nav(threading.Thread):
             st["buttons"], st["cur"] = b, cid
             if dlg != CONTEXT:
                 st["head"], st["body"] = plain(L("Control.GetLabel(1)")), plain(L("Control.GetLabel(9)"), 2000)
-            sig = ("buttons", dlg, st["head"], st["body"], json.dumps(b))
+            sig = ("buttons", dlg, st["head"], st["body"], json.dumps([x[0] for x in b] if dlg == CONFIRM else b))      # a button may count the seconds
         else:
             xml = L("Window.Property(xmlfile)")
             ls, st["btns"] = self.screen(xml, (win, dlg, xml, cid))
