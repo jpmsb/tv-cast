@@ -1371,6 +1371,11 @@ class Player:
         for p in list(self.srv.procs):
             if getattr(p, "tvsub", False): p.kill()
 
+    def paths(self):
+        """The files or addresses of what is on the TV."""
+        with self.lock: src = self.cur[1] if self.cur else None
+        c = getattr(src, "cfg", None) or {}; return [str(p) for p in (getattr(src, "path", None), c.get("url"), c.get("remux")) if isinstance(p, (str, Path))]
+
     def file_state(self):
         """State for Kodi: the current one while it plays; afterwards, the last known position and whether the video reached the end."""
         with self.lock:
