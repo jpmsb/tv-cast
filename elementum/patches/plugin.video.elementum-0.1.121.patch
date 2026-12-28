@@ -882,7 +882,17 @@
  
  msgctxt "#30622"
  msgid "Checking"
-@@ -1967,7 +1967,7 @@
+@@ -1959,15 +1959,15 @@
+ 
+ msgctxt "#30632"
+ msgid "Yes (%s seconds)"
+-msgstr "Sim (%s segundos)"
++msgstr "Sim (%s s)"
+ 
+ msgctxt "#30633"
+ msgid "No (%s seconds)"
+-msgstr "Não (%s segundos)"
++msgstr "Não (%s s)"
  
  msgctxt "#30634"
  msgid "Log level"
@@ -1168,10 +1178,11 @@
  from elementum.osarch import PLATFORM
  from elementum.unicode import to_unicode
  from elementum.util import current_view, notify, getLocalizedString, getLocalizedLabel, getLocalizedText, interface_language, json
-@@ -103,6 +104,19 @@
+@@ -102,6 +103,19 @@
+         labels['date'] = '%s.%s.%s' % (date[8:], date[5:7], date[:4])
  
      return labels
- 
++
 +
 +def show_country(item):
 +    """ TV Cast: country of origin in Portuguese, when Kodi is in Brazilian Portuguese. """
@@ -1184,10 +1195,9 @@
 +    countries = [COUNTRIES_PTBR.get(c, c) for c in countries]
 +    info["country"] = countries
 +
-+
+ 
  def getInfoLabels():
      id_list = [int(s) for s in sys.argv[0].split("/") if s.isdigit()]
-     tmdb_id = id_list[0] if id_list else None
 @@ -512,6 +526,8 @@
                  item["label2"] = getLocalizedText(item["label2"])
              item["label2"] = six.ensure_text(item["label2"], 'utf-8')
@@ -1197,6 +1207,51 @@
          if PLATFORM['kodi'] >= 19:
              listItem = xbmcgui.ListItem(
                  label=item["label"],
+--- a/resources/site-packages/elementum/rpc.py
++++ b/resources/site-packages/elementum/rpc.py
+@@ -127,6 +127,14 @@
+             else:
+                 no = getLocalizedLabel("LOCALIZE[30633];;%d" % timeout)
+ 
++            # Kodi itself redraws the seconds: changing the button from Python crashes Kodi 21
++            seconds = '$INFO[Window(home).Property(elementum.seconds)]'
++            xbmcgui.Window(10000).setProperty('elementum.seconds', str(timeout))
++            if focused:
++                yes = yes.replace(str(timeout), seconds)
++            else:
++                no = no.replace(str(timeout), seconds)
++
+         kwargs = {'nolabel': no, 'yeslabel': yes}
+         if focused:
+             if PLATFORM['kodi'] >= 20:
+@@ -136,7 +144,26 @@
+                 t.daemon = True
+                 t.start()
+ 
+-        return int(dialog.yesno(getLocalizedLabel(title), getLocalizedLabel(message), **kwargs))
++        closed = threading.Event()
++        if timeout > 0 and timeout < 1200:
++            t = threading.Thread(target=self._count_down, args=(timeout, closed))
++            t.daemon = True
++            t.start()
++
++        try:
++            return int(dialog.yesno(getLocalizedLabel(title), getLocalizedLabel(message), **kwargs))
++        finally:
++            closed.set()
++
++    def _count_down(self, timeout, closed):
++        # Only keeps the number up to date. The dialog itself is closed by elementumd.
++        end = time.time() + timeout
++        shown = timeout
++        while not closed.wait(0.1):
++            left = max(1, int(end - time.time()) + 1)
++            if left < shown:
++                xbmcgui.Window(10000).setProperty('elementum.seconds', str(left))
++                shown = left
+ 
+     def _focus_yes_button(self):
+         # Kodi < 20 has no defaultbutton; 11 is the yes/no dialog's "Yes" control in every skin
 --- a/resources/site-packages/elementum/settings_file.py
 +++ b/resources/site-packages/elementum/settings_file.py
 @@ -160,7 +160,9 @@
