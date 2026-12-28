@@ -189,6 +189,9 @@ class KodiWidget(QWidget):
         if p: self.now.setText((tr("On the TV: {title}", title=p["title"]) if p["tv"] else tr("In Kodi: {title}", title=p["title"])) + (f"  ·  {hms(p['pos'])} / {hms(p['dur'])}" if p["dur"] else "") + ("  ·  " + tr("loading…") if p.get("buf") else "  ·  " + tr("paused") if p["paused"] else ""))
         if kind == "buttons" and new:
             for i, t in st["buttons"]: it = QListWidgetItem(t); it.setSizeHint(QSize(100, 42)); it.setData(IDX, i); self.list.addItem(it)
+        elif kind == "buttons":                      # a button may count the seconds
+            for r, (_i, t) in enumerate(st["buttons"]):
+                if (it := self.list.item(r)) and it.text() != t: it.setText(t)
         if kind == "list":
             self._size()
             while self.list.count() < st["n"]: it = QListWidgetItem("…"); it.setSizeHint(QSize(100, 82 if self.tall else 42)); it.setData(IDX, self.list.count()); self.list.addItem(it)
