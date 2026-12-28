@@ -311,6 +311,8 @@ body.typing nav,body.typing .now,body.typing .fbar{display:none}
    <div id="rx-box" class="hide"><h3 class="cap">Computer</h3><div class="list">
      <label class="li" data-ic="cast" data-c="#0a84ff"><span class="lx"><span>Receive AirPlay</span><small id="rx-s" role="status"></small></span><input type="checkbox" class="sw" id="rx-on"></label>
      <button class="li hide danger" id="rx-off"><span class="lx" style="text-align:left">Disconnect the device</span></button></div></div>
+   <div id="el-box" class="hide"><h3 class="cap">Kodi</h3><div class="list">
+     <button class="li" data-sheet="sh-elem" data-ic="kodi" data-c="#17b2e7"><span class="lx"><span>Improvements for Elementum</span><small id="el-s" role="status"></small></span><i class="chev"></i></button></div></div>
    <div><h3 class="cap">App</h3><div class="list">
      <button class="li" data-sheet="net-sheet" data-ic="link" data-c="#0a84ff"><span class="lx">Network addresses</span><i class="chev"></i></button>
      <button class="li" id="row-pwa" data-sheet="sh-pwa" data-ic="down2" data-c="#30b14f"><span class="lx">Install on the phone</span><i class="chev"></i></button>
@@ -377,6 +379,8 @@ body.typing nav,body.typing .now,body.typing .fbar{display:none}
   <div class="row nw" style="margin:12px 0"><button id="scr-shot">Capture</button><button id="scr-live">Live</button><button id="scr-save">Save</button></div>
   <div class="list"><label class="li"><span class="lx">Thumbnail on the Remote tab</span><input type="checkbox" class="sw" id="thumbon"></label></div></div></div>
 <div class="shareov ksheet hide" id="sh-info" data-t="About the TV"><div class="kscr"><dl class="kv" id="tvinfo"></dl><div class="info" id="tvnote"></div><button id="info-r" style="width:100%;margin-top:12px">Refresh</button></div></div>
+<div class="shareov ksheet hide" id="sh-elem" data-t="Improvements for Elementum"><div class="kscr"><div class="info" id="el-t" style="font-size:15px;margin:0 2px 12px"></div><button id="el-do" class="primary"></button><button id="el-un">Undo</button>
+  <div class="foot">Elementum and Elementum Burst are add-ons by elgatito, under the MIT license, and are not part of TV Cast. The improvements revise the Brazilian Portuguese texts and show the countries in Portuguese, only in the copy installed on the computer. You can undo them at any time.</div></div></div>
 <div class="shareov ksheet hide" id="sh-diag" data-t="Diagnostics"><div class="kscr"><button id="diag-get" style="width:100%">See the playback log</button><pre id="diag-out"></pre><div class="info" id="setinfo"></div></div></div>
 <div class="shareov ksheet hide" id="sh-pwa" data-t="Install on the phone"><div class="kscr"><div class="hide" id="pwasec"><div class="info" id="pwa-info"></div><button id="pwa-btn" class="primary">Install</button>
   <button id="fs-btn" class="hide" style="width:100%;margin-top:8px">Full screen (without installing)</button>
@@ -1147,7 +1151,7 @@ function apply(s){S=s;applyTheme(s.theme);netDraw();const ok=s.state==="ok";
  for(const k of["audio","split"])$("#s-"+k).checked=s.settings[k];
  const ap=s.settings.transp===2;$("#s-width").disabled=ap;$("#s-width").closest(".li").classList.toggle("hide",ap);const spOk=s.settings.transp===0&&s.settings.audio;$("#splitw").classList.toggle("hide",!spOk);
  $("#go").textContent=s.cast.stopping?tr("Ending…"):s.cast.running?tr("Stop casting"):tr("Start casting");$("#go").classList.toggle("stop",s.cast.running);$("#go").disabled=s.cast.stopping;
- tvRow();rxState(s.airrx);$("#dl-row").classList.toggle("hide",typeof s.down_tv!=="boolean");if(Date.now()>dlT)$("#dl-tv").checked=!!s.down_tv;$("#castinfo").textContent=$("#castrow-t").textContent=s.cast.info;$("#castrow").classList.toggle("hide",!s.cast.running);$("#cast-stop").disabled=s.cast.stopping;$("#cast-q").textContent=(o.presets||[])[s.settings.preset]||"";kbState(s.kb,s.yt);pcState(s.pc);onState(s.onpower);
+ tvRow();rxState(s.airrx);elState(s.elem);$("#dl-row").classList.toggle("hide",typeof s.down_tv!=="boolean");if(Date.now()>dlT)$("#dl-tv").checked=!!s.down_tv;$("#castinfo").textContent=$("#castrow-t").textContent=s.cast.info;$("#castrow").classList.toggle("hide",!s.cast.running);$("#cast-stop").disabled=s.cast.stopping;$("#cast-q").textContent=(o.presets||[])[s.settings.preset]||"";kbState(s.kb,s.yt);pcState(s.pc);onState(s.onpower);
  if(document.activeElement!==$("#vol")){$("#vol").value=s.volume;$("#voll").textContent=s.volume}$("#mute").checked=s.mute;
  const k=JSON.stringify(s.inputs);if(k!==$("#inp")._k){$("#inp")._k=k;$("#inp").innerHTML="";s.inputs.forEach(i=>$("#inp").add(new Option(i.label,i.id)))}
  const ak=JSON.stringify([s.apps,s.fg&&s.fg.id]);if(ak+s.state!==appsKey){appsKey=ak+s.state;render_apps()}}
@@ -1367,6 +1371,11 @@ $("#row-pwa").classList.toggle("hide",$("#pwasec").classList.contains("hide"));
 // AirPlay receiver of the computer
 let rxT=0,dlT=0;
 $("#dl-tv").onchange=async e=>{const on=e.target.checked;buzz();dlT=Date.now()+1500;const j=await act({do:"playctl",cmd:"down_tv",value:on});if(!j.ok){dlT=0;e.target.checked=!on}};
+function elState(e){$("#el-box").classList.toggle("hide",!e);if(!e){sheetClose("#sh-elem");return}
+ $("#el-s").textContent={on:tr("Applied"),off:tr("Not applied"),old:tr("There is a new version"),other:tr("Do not work with the installed version")}[e.state];
+ $("#el-t").textContent={on:tr("The improvements are applied."),off:tr("The improvements are not applied."),old:tr("There is a new version of the improvements."),other:tr("The improvements do not work with the installed version of Elementum.")}[e.state];
+ const d=$("#el-do");d.textContent=e.state==="old"?tr("Update"):tr("Apply");d.classList.toggle("hide",!e.can.includes("apply"));$("#el-un").classList.toggle("hide",!e.can.includes("undo"))}
+for(const [b,cmd] of[["#el-do","apply"],["#el-un","undo"]])$(b).onclick=async()=>{const l=[$("#el-do"),$("#el-un")];buzz();l.forEach(x=>x.disabled=true);try{const j=await act({do:"elem",cmd});if(j.ok){sheetClose("#sh-elem");toast(j.text)}}finally{l.forEach(x=>x.disabled=false)}};
 function rxState(r){$("#rx-box").classList.toggle("hide",!r);if(!r)return;const c=$("#rx-on");if(Date.now()>rxT)c.checked=r.on;c.disabled=!r.ok&&!r.on;$("#rx-off").classList.toggle("hide",!r.device);
  $("#rx-s").textContent=!r.ok?tr("The receiver is not installed on this computer"):r.running?(r.device?tr("Connected: {name}",{name:r.device}):r.pin?tr("Shows up on the iPhone as “{name}”. The PIN is in the app on the computer",{name:r.name}):tr("Shows up on the iPhone as “{name}”",{name:r.name})):r.on?(r.error||tr("Turning on…")):tr("Turned off")}
 $("#rx-on").onchange=async e=>{const on=e.target.checked,r=S&&S.airrx;if(!on&&r&&r.device&&!confirm(tr("A device is connected ({name}). Turn off anyway?",{name:r.device}))){e.target.checked=true;return}
