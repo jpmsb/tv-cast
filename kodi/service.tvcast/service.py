@@ -332,6 +332,22 @@ class Service:
         else:
             rpc("Player.Open", item={"file": to}, options={"resume": False})
 
+    def open_torrent(self, i, say):
+        """Opens a torrent of Elementum, at the point where it stopped if it is among the unfinished videos."""
+        e = next((e for e in self.recent.list() if e.get("hash") == i), None)
+        if e:
+            return self.go_on(e["id"], say)
+        if self.s or self.pl.isPlayingVideo():
+            return say(tr(32104))
+        try:
+            to = recent.opener(i)
+        except (OSError, ValueError, AttributeError, TypeError):
+            to = ""
+        if not to.startswith("plugin://plugin.video.elementum/"):
+            return say(tr(32105))
+        if not self.mon.abortRequested():
+            xbmc.executebuiltin('PlayMedia("%s")' % to.replace("\\", "\\\\").replace('"', '\\"'))
+
     def start_at(self, pos, total, path):
         """The point asked for by the list, if this is the video it opened. The person may have given up and opened another one."""
         w, self.want = self.want, None
