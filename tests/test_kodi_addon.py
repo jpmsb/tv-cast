@@ -1,0 +1,197 @@
+"""Kodi add-on, with Kodi itself replaced by stubs."""
+import json, os, re, sys, tempfile, threading, time, types, unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ["TVCAST_LANG"] = "en"
+ROOT = Path(__file__).resolve().parent.parent
+ADDON = Path(os.environ.get("ADDON_DIR", ROOT / "kodi/service.tvcast"))
+sys.path[:0] = [str(ROOT), str(ADDON)]
+for name in ("xbmc", "xbmcaddon", "xbmcgui", "xbmcvfs", "xbmcplugin"): sys.modules[name] = mock.MagicMock(name=name)
+for mod, cls in (("xbmc", "Player"), ("xbmc", "Monitor"), ("xbmcgui", "WindowDialog")): setattr(sys.modules[mod], cls, type(cls, (), {}))
+sys.modules["xbmcaddon"].Addon.return_value.getAddonInfo.return_value = "/x"
+import covers, kodinav, nav, service, sources, trail
+
+service.rpc = lambda *a, **k: {}
+service.tr = str
+
+xbmc, gui = sys.modules["xbmc"], sys.modules["xbmcgui"]
+HTTP, FILE = "http://x/v.mkv", "/v.mkv"
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        xbmc.reset_mock(); gui.reset_mock(); xbmc.getCondVisibility.return_value = True; xbmc.PlayList.return_value.getposition.return_value = 0; xbmc.PlayList.return_value.size.return_value = 1; service.ADDON.getSettingBool.return_value = False; self.s = s = service.Service(); s.recent = service.recent.Recent(os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "a", "recent.json")); self.asked = []; self.hello = True; self.state = {}
+        s.link = types.SimpleNamespace(ask=self.answer, close=lambda: None); s.pl = mock.Mock(q=[]); s.pl.isPlaying.return_value = True; s.pl.getTime.return_value = 0.0; s.mon = mock.Mock(); s.mon.waitForAbort.return_value = False
+        s.panel = None; s.cover = lambda t: setattr(s, "panel", mock.Mock(keys=[])); s.wanted = lambda: True; s.save = mock.Mock(); s.playing_file = lambda: None; s.plugin_id = lambda: ""; s.media_kind = lambda: "video"; s.playlist_flags = lambda: (False, False); s.name_of = lambda *a: "A"; s.streams = lambda: {"audiostreams": [{}, {}]}; s.choice_label = lambda x, i: str(i)
+
+    def answer(self, **d):
+        self.asked.append(d)
+        if d["do"] == "hello": return {"ok": self.hello}
+        if d["do"] == "play": return {"ok": True, "sess": 2, "dur": 100}
+        return {"ok": True, "sess": self.s.s["id"] if self.s.s else 0, "taken": False, "active": True, "state": "PLAYING", "pos": 50.0, "dur": 100.0, "note": "", "end": False, "error": "", **self.state} if d["do"] == "state" else {"ok": True}
+
+    def on_tv(self, path=FILE, **k):
+        self.s.send(path, "A", 0, 100, 0, {"on": False}, 0, {}, "video"); self.s.s.update(id=1, played=True, state="PLAYING", sub_poll=1e12, **k); self.s.cover("A"); self.asked.clear()
+
+    def sent(self, what): return [d for d in self.asked if d["do"] == what]
+
+
+class NextVideoTest(Base):
+    def test_panel_leaves_when_the_next_video_is_refused(self):
+        self.on_tv(); self.hello = False; self.s.playing_file = lambda: "/b.mkv"; self.s.started(); self.assertIsNone(self.s.panel); self.assertEqual(self.sent("stop")[0]["sess"], 1)
+
+    def test_panel_leaves_when_refused_after_the_link_is_ready(self):
+        self.on_tv(); self.s.late, self.s.s = self.s.s, None; self.hello = False; self.s.media_path = lambda: HTTP; self.s.media_kind = lambda: "video"; self.s.av(); self.assertIsNone(self.s.panel)
+
+    def test_tv_stops_when_the_next_video_cannot_go_there(self):
+        self.on_tv(); self.s.playing_file = lambda: "smb://x/b.mkv"; self.s.started(); self.assertTrue(self.s.panel); self.asked.clear(); self.s.media_path = lambda: None; self.s.av()
+        self.assertIsNone(self.s.panel); self.assertEqual(self.sent("stop")[0]["sess"], 1)
+
+
+class MenuTest(Base):
+    def setUp(self):
+        super().setUp(); self.on_tv(); self.pick = threading.Event(); self.choice = 1
+        def dialog(*a, **k): self.pick.wait(3); return self.choice
+        gui.Dialog.return_value.select.side_effect = dialog; gui.Dialog.return_value.contextmenu.side_effect = dialog
+
+    def tearDown(self): self.pick.set()
+
+    def close(self):
+        self.pick.set()
+        while self.s.asking: time.sleep(.01)
+
+    def test_tv_is_followed_while_a_menu_is_open(self):
+        t = time.time(); self.s.option("audio"); self.assertLess(time.time() - t, 1); self.s.s["poll"] = 0; self.s.step(); self.assertEqual(self.s.s["pos"], 50.0); self.s.menu(); self.assertEqual(gui.Dialog.return_value.contextmenu.call_count, 0)
+        self.close(); self.s.step(); self.assertEqual(self.sent("play")[0]["audio"], 1)
+
+    def test_choice_for_another_video_is_ignored(self): self.s.option("audio"); self.s.s["id"] = 9; self.close(); self.s.step(); self.assertEqual(self.sent("play"), [])
+
+    def test_menu_closes_with_the_video(self): self.s.option("audio"); self.s.finish(); self.assertIn(mock.call("Dialog.Close(selectdialog)"), xbmc.executebuiltin.mock_calls)
+
+    def test_audio_menu_of_music_keeps_its_actions(self): self.choice = 1; self.s.s["media"] = "music"; self.s.handoff = mock.Mock(); self.s.menu(); self.close(); self.s.step(); self.s.handoff.assert_called_once()
+
+
+class FollowTest(Base):
+    def seeks(self, path, state="PLAYING", **k):
+        self.on_tv(path, **k); self.s.pl.seekTime.reset_mock(); self.s.sync_t = time.time() - 60; self.state = {"state": state}
+        for _ in range(3): self.s.s["poll"] = 0; self.s.tick(); self.s.pl.getTime.return_value = 0.0
+        return self.s.pl.seekTime.call_count
+
+    def test_links_are_not_moved_all_the_time(self):
+        self.assertEqual(self.seeks(HTTP), 0); self.assertEqual(self.seeks(HTTP, "PAUSED"), 1)
+
+    def test_local_files_are_followed_as_before(self): self.assertEqual(self.seeks(FILE, local=True), 1)
+
+
+class CoversTest(unittest.TestCase):
+    def test_threads_end_when_idle_and_come_back(self):
+        mon = mock.Mock(); mon.abortRequested.return_value = False; self.addCleanup(setattr, mon.abortRequested, "return_value", True); c = covers.Covers(mon); before = threading.active_count()
+
+        def until(f):
+            end = time.time() + 4
+            while time.time() < end and not f(): time.sleep(.02)
+            return f()
+        with mock.patch.object(covers, "IDLE", .1, create=True), mock.patch.object(covers, "find", lambda u: "/" + u):
+            for u in ("a", "b"):
+                k = c.key(u); c.ask([k], False); self.assertTrue(until(lambda: k in c.path)); self.assertEqual(c.take(), {k: "/" + u})
+                self.assertTrue(until(lambda: threading.active_count() == before), "threads still running")
+
+
+class MirrorTest(unittest.TestCase):
+    def test_messages_from_two_threads_do_not_mix(self):
+        n = nav.Nav(mock.Mock()); got = []
+
+        def slow(b):
+            for i in range(0, len(b), 8): got.append(b[i:i + 8]); time.sleep(.001)
+        n.c = mock.Mock(sendall=slow); ts = [threading.Thread(target=n.send, kwargs={"msg": c * 200}) for c in "ab"]
+        for t in ts: t.start()
+        for t in ts: t.join()
+        self.assertEqual(sorted(json.loads(x)["msg"][0] for x in b"".join(got).splitlines()), ["a", "b"])
+
+
+def strings(lang):
+    po = (ADDON / f"resources/language/resource.language.{lang}/strings.po").read_text(encoding="utf-8")
+    return {int(i): b or a for i, a, b in re.findall(r'msgctxt "#(\d+)"\nmsgid "(.*)"\nmsgstr "(.*)"', po)}
+
+
+class StringsTest(unittest.TestCase):
+    LANGS = {x: strings(x) for x in ("en_gb", "pt_br")}
+
+    def test_every_text_exists_in_both_languages_with_the_same_fields(self):
+        en, pt = self.LANGS.values(); self.assertEqual(en.keys(), pt.keys()); fields = lambda t: re.findall(r"%[sd]", t)
+        for i in en: self.assertEqual(fields(en[i]), fields(pt[i]), i)
+        code = "".join(p.read_text(encoding="utf-8") for p in (*ADDON.glob("*.py"), ADDON / "resources/settings.xml")); self.assertEqual({int(x) for x in re.findall(r"\b32[01]\d\d\b", code)}, set(en))
+
+    def test_app_reads_the_search_in_any_language(self):
+        for t in self.LANGS.values():
+            with tempfile.NamedTemporaryFile("w") as log, mock.patch.object(sources, "tr", t.get):
+                log.write("[script.elementum.burst] Burstin' with a, b, c, d, e\n[script.elementum.burst] [x] >>  a returned  1 results in\n"); log.flush()
+                h = sources.Search(log.name); h.poll(); pct, lines = h.text(); out = kodinav.progress("\n".join(lines), pct)
+            self.assertEqual((out["pct"], out["label"], out["det"], out["note"]), (20, t[32044], (t[32050] % (1, 5)).split(" - ")[1], t[32051] % 1 + "\n" + t[32055] % ("b, c, d", 1)))
+
+    def test_names_follow_the_language_of_kodi(self):
+        for t in self.LANGS.values():
+            with mock.patch.object(trail, "tr", t.get), mock.patch.object(nav, "tr", t.get):
+                self.assertEqual([n for _k, n in trail.Trail(lambda k: []).find("show/7/season/2", "X")], [t[32042], "X", t[32041] % 2]); self.assertEqual(nav.countries("USA / Brazil / Peru"), "%s, %s, Peru" % (t[32070], t[32072]))
+
+
+class RecentTest(Base):
+    V = {"id": "a" * 16, "title": "A", "sub": "", "art": "", "hash": "", "play": FILE}
+
+    def ids(self): return [(e["id"], e["pos"]) for e in service.recent.Recent(self.s.recent.path).items]
+
+    def test_point_is_kept_and_leaves_the_list_at_the_end(self):
+        self.on_tv(); self.s.video = dict(self.V); self.s.s.update(pos=900, dur=6000); self.s.finish(); self.assertEqual(self.ids(), [("a" * 16, 900)])
+        r = self.s.recent; r.note(self.V, 60, 6000); self.assertEqual(self.ids()[0][1], 900); r.note(self.V, 5600, 6000); self.assertEqual(self.ids(), [])
+        r.note(self.V, 900, 6000); r.note(self.V, 300, 6000, end=True); self.assertEqual(self.ids(), []); r.note(self.V, 200, 250); self.assertEqual(self.ids(), [])
+
+    def test_last_seen_comes_first_and_the_list_has_a_limit(self):
+        for n in range(25): self.s.recent.note(dict(self.V, id=str(n)), 500, 6000)
+        self.s.recent.note(dict(self.V, id="10"), 700, 6000); self.assertEqual(self.ids()[0], ("10", 700)); self.assertEqual(len(self.ids()), 20)
+
+    def test_video_in_kodi_is_kept_too(self):
+        self.s.video = dict(self.V); self.s.pl.isPlayingVideo.return_value = True; self.s.pl.getTime.return_value = 500.0; self.s.pl.getTotalTime.return_value = 6000.0; self.s.step(); self.assertEqual(self.ids(), [("a" * 16, 500)])
+        self.s.pl.getTime.return_value = 510.0; self.s.video_t = 0; self.s.step(); self.assertEqual(self.ids()[0][1], 500); self.s.pl.q = [("stopped",)]; self.s.video_t = 0; self.s.step(); self.assertEqual(self.ids()[0][1], 510)
+
+    def test_opens_at_the_point(self):
+        self.s.pl.isPlayingVideo.return_value = False; f = Path(self.s.recent.path).parent / "v.mkv"; f.parent.mkdir(exist_ok=True); f.write_text("x"); self.s.mon.abortRequested.return_value = False; self.s.recent.note(dict(self.V, play=str(f)), 900, 6000); said = []; self.s.go_on("a" * 16, said.append); self.assertEqual(said, [])
+        self.s.media_path = lambda: str(f); self.s.pl.isPlayingVideo.return_value = True; self.s.pl.getTotalTime.return_value = 6000.0; self.s.av(); self.assertEqual(self.sent("play")[0]["pos"], 900)
+
+    def test_point_is_not_used_by_another_video(self): 
+        P = "http://127.0.0.1:65220/files/Pack/"; e = dict(self.V, hash="h1", file="E1.mkv", pos=900, dur=6000); self.s.plugin_file = lambda: "plugin://x"
+        def at(total, path, e=e): self.s.want = (e, time.time()); return self.s.start_at(0, total, path)
+        self.assertEqual([at(6000, P + "E1.mkv"), at(6010, P + "E2.mkv"), at(0, P + "E2.mkv"), at(3000, P + "E1.mkv"), at(0, "http://live/x")], [900, 0, 0, 0, 0]); self.assertIsNone(self.s.want)
+        o = dict(e, hash="", play="plugin://x"); self.assertEqual([at(6000, HTTP, o), at(6000, HTTP, dict(o, play="plugin://y"))], [900, 0])
+
+    def test_opens_at_the_point_in_kodi_when_the_tv_is_away(self):
+        self.hello = False; self.s.want = (dict(self.V, play=HTTP, pos=900, dur=6000), time.time()); self.s.plugin_file = lambda: ""; self.s.media_path = lambda: HTTP; self.s.pl.isPlayingVideo.return_value = True; self.s.pl.getTotalTime.return_value = 6000.0; self.s.av(); self.s.pl.seekTime.assert_called_once_with(900)
+
+    def test_nothing_opens_over_another_video_or_without_the_file(self):
+        self.s.recent.note(self.V, 900, 6000); said = []; self.s.pl.isPlayingVideo.return_value = True; self.s.go_on("a" * 16, said.append); self.s.pl.isPlayingVideo.return_value = False; self.s.go_on("a" * 16, said.append); self.assertEqual(said, ["32104", "32106"]); self.assertIsNone(self.s.want)
+
+    def test_turning_off_writes_the_point_still_in_memory(self):
+        r = self.s.recent; r.note(self.V, 500, 6000); r.note(self.V, 525, 6000); self.assertEqual(self.ids()[0][1], 500); self.s.pl.isPlayingVideo.return_value = False; self.s.mon.waitForAbort.return_value = True
+        with mock.patch.object(service.nav, "Nav"): self.s.run()
+        self.assertEqual(self.ids()[0][1], 525)
+
+    def test_plugin_opens_without_waiting(self):
+        self.s.pl.isPlayingVideo.return_value = False; self.s.mon.abortRequested.return_value = False; self.s.recent.note(dict(self.V, play='plugin://x/a,"b"'), 900, 6000); self.s.go_on("a" * 16, print)
+        xbmc.executebuiltin.assert_called_with('PlayMedia("plugin://x/a,\\"b\\"",noresume)')
+
+    def test_elementum_address(self):
+        P = "http://127.0.0.1:65220/files/Pack/E%201.mkv"; got = {"/torrents/list": [{"id": "h1", "name": "Pack"}], "/torrents/": {"items": [{"path": "plugin://e/play/x?resume=h1&type=movie"}]}}
+        h, play = service.recent.source(P, got.get); self.assertEqual((h, play), ("h1", "plugin://e/play/x?resume=h1&type=movie")); e = {"hash": h, "play": play}
+        self.assertEqual(service.recent.address(e, got.get), play + "&doresume=false"); self.assertIn("history?infohash=h1", service.recent.address(e, {"/torrents/list": []}.get)); self.assertIsNone(service.recent.source(P.replace("Pack", "Other"), got.get))
+
+    def test_release_names_become_titles(self):
+        for a, b in (("Coyote.Vs..Acme.2026.2160p.4K.BluRay.x265.10bit.AAC5.1-[YTS.GG - YTS.BZ]", "Coyote Vs Acme (2026)"), ("Send Help (2026) [2160p] [4K]", "Send Help (2026)"), ("2001 A Space Odyssey 1968 1080p", "2001 A Space Odyssey (1968)"), ("Holiday 2024 beach", "Holiday 2024 beach"), ("1917", "1917"), ("Blade.Runner.2049.2017.1080p.x264", "Blade Runner 2049 (2017)")): self.assertEqual(service.recent.tidy(a), b)
+
+    def test_turning_off_saves_first_and_leaves_the_panel_to_kodi(self):
+        self.on_tv(); self.s.video = dict(self.V); self.s.s.update(pos=900, dur=6000); p = self.s.panel; self.s.link.tell = mock.Mock(); self.s.mon.waitForAbort.return_value = True
+        with mock.patch.object(service.nav, "Nav") as n: self.s.run()
+        n.return_value.close.assert_called_once()
+        p.close.assert_not_called(); xbmc.executebuiltin.assert_called_with("Dialog.Close(all,true)"); self.assertEqual(self.ids(), [("a" * 16, 900)]); self.s.link.tell.assert_called_once_with(do="stop", sess=1)
+
+
+if __name__ == "__main__": unittest.main()
