@@ -108,6 +108,15 @@ class PageTest(WebCase):
         self.js("apply({...S,apps:[{id:'x',title:'One'},{id:'y',title:'Two'}],fg:{id:'y',title:'Two'}})"); count = "document.querySelectorAll('#apps .app').length"; self.assertEqual(self.js(count), 0); self.assertEqual(self.js("$('#fg-t').textContent"), "Two")
         self.js("document.querySelector('nav button[data-tab=apps]').click()"); self.assertEqual(self.js(count), 2); self.assertEqual(self.js("$('#apps .fg').textContent"), "Two"); self.js("apply({...S,apps:S.apps.slice(1)})"); self.assertEqual(self.js(count), 1)
 
+    def test_every_input_is_one_tap_away_in_its_sheet(self):
+        self.js("apply({...S,screen:{pc:true,on:false,back:''},inputs:[{id:'HDMI_1',label:'PC',pc:true,on:false},{id:'HDMI_2',label:'HDMI 2',pc:false,on:false}]})"); shut = "$('#sh-snd').classList.contains('hide')"
+        sent = lambda: [(c["do"], c.get("id") or c.get("show")) for c in self.core.calls if c.get("do") in ("input", "screen")]
+        tap = lambda n: (self.js("$('#q-inp').click()"), self.assertFalse(self.js(shut)), self.js(f"$('#inp').children[{n}].click()"), self.until(shut), time.sleep(.2))
+        tap(1); self.assertEqual(sent(), [("input", "HDMI_2")]); tap(0); self.assertEqual(sent()[1:], [("input", "HDMI_1")]); self.assertEqual(self.js("tab"), "ctl")      # nothing starts selected, so the first one works too
+        self.js("apply({...S,inputs:S.inputs.map(i=>({...i,on:i.id==='HDMI_2'}))})"); self.assertEqual(self.js("$('#inp [aria-current]').textContent"), "HDMI 2On the TV now"); tap(1); self.assertEqual(len(sent()), 2)
+        self.js("$('#t-ctl').click();apply({...S,screen:{pc:true,on:false,back:''}});$('#q-pc').click()"); self.until("tab==='mouse'&&$('#q-pc').classList.contains('hide')"); self.assertEqual(sent()[2:], [("screen", "pc")])
+        self.core.reply = {"ok": False, "error": "no"}; self.js("$('#q-inp').click();$('#inp').children[0].click()"); time.sleep(.4); self.assertFalse(self.js(shut)); self.js("apply({...S,inputs:[]})"); self.assertTrue(self.js("$('#inp-box').classList.contains('hide')"))
+
     def test_page_works_with_storage_blocked(self):
         self.cdp("Page.enable"); self.cdp("Page.addScriptToEvaluateOnNewDocument", source="window.fresh=1;for(const k of ['localStorage','sessionStorage'])Object.defineProperty(window,k,{get(){throw new DOMException('blocked','SecurityError')}})")
         self.cdp("Page.navigate", url=f"http://127.0.0.1:{self.web.port}/?t={self.TOKEN}&again=1"); self.until("window.fresh===1&&window.__s==='ready'&&!!S&&S.state==='ok'"); self.js("$('#k-view').onclick()")
