@@ -191,6 +191,20 @@ class RecentTest(Base):
         h, play = service.recent.source(P, got.get); self.assertEqual((h, play), ("h1", "plugin://e/play/x?resume=h1&type=movie")); e = {"hash": h, "play": play}
         self.assertEqual(service.recent.address(e, got.get), play + "&doresume=false"); self.assertIn("history?infohash=h1", service.recent.address(e, {"/torrents/list": []}.get)); self.assertIsNone(service.recent.source(P.replace("Pack", "Other"), got.get))
 
+    def test_plugin_without_a_title_uses_the_name_of_the_file(self):
+        P, F = "plugin://plugin.video.elementum/play/?resume=h1", "http://127.0.0.1:65220/files/Pack/Coyote.Vs..Acme.2026.2160p.x265-%5BYTS%5D.mkv"
+        for title, address, path, want in (("play", P, F, "Coyote Vs Acme (2026)"), ("Play", P, F, "Play"), ("play", "/play.mkv", "/films/play.mkv", "play"), ("Coyote", P, F, "Coyote"), ("", P, "http://x/a/A.Show.S01E02.1080p.mkv", "A Show S01E02")):
+            xbmc.getInfoLabel.side_effect = {"VideoPlayer.Title": title, "Player.Title": title, "Player.FilenameAndPath": address}.get; self.addCleanup(setattr, xbmc.getInfoLabel, "side_effect", None); self.assertEqual(service.Service.name_of("VideoPlayer.Title", path), want)
+        xbmc.getInfoLabel.side_effect = lambda k: {"VideoPlayer.Title": "play", "Player.Title": "play", "Player.FilenameAndPath": P}.get(k, ""); self.s.name_of = service.Service.name_of; self.s.pl.getPlayingFile.return_value = F; self.s.pl.getTotalTime.return_value = 6000.0; self.s.playing_file = lambda: F
+        n = nav.Nav.__new__(nav.Nav); n.svc = self.s; n.down = mock.Mock(); self.assertEqual(n.play()["title"], "Coyote Vs Acme (2026)")
+        with mock.patch.object(service.recent, "source", return_value=("h1", P)), mock.patch.object(service.threading, "Thread", lambda target, daemon: types.SimpleNamespace(start=target)): self.s.meet(F)
+        self.assertEqual((self.s.video["title"], self.s.video["guess"]), ("Coyote Vs Acme (2026)", True))
+
+    def test_list_keeps_the_better_title_and_repairs_the_old_ones(self):
+        r = self.s.recent; r.note(dict(self.V, title="Coyote", sub="2026", art="x"), 500, 6000); r.note(dict(self.V, title="File", guess=True), 700, 6000); e = r.get(self.V["id"]); self.assertEqual((e["title"], e["sub"], e["art"], e["pos"]), ("Coyote", "2026", "x", 700))
+        r.note(dict(self.V, title="New"), 800, 6000); self.assertEqual(r.get(self.V["id"])["title"], "New")
+        r.items = [dict(self.V, title="play", file="A.Film.2026.1080p.mkv", play="plugin://e/play/?resume=h", pos=1, dur=2)]; r._save(); self.assertEqual(service.recent.Recent(r.path).items[0]["title"], "A Film (2026)")
+
     def test_release_names_become_titles(self):
         for a, b in (("Coyote.Vs..Acme.2026.2160p.4K.BluRay.x265.10bit.AAC5.1-[YTS.GG - YTS.BZ]", "Coyote Vs Acme (2026)"), ("Send Help (2026) [2160p] [4K]", "Send Help (2026)"), ("2001 A Space Odyssey 1968 1080p", "2001 A Space Odyssey (1968)"), ("Holiday 2024 beach", "Holiday 2024 beach"), ("1917", "1917"), ("Blade.Runner.2049.2017.1080p.x264", "Blade Runner 2049 (2017)")): self.assertEqual(service.recent.tidy(a), b)
 
