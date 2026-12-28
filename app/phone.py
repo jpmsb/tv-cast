@@ -36,9 +36,9 @@ class Phone:
 
     # ---- state, in the interface thread
     def snapshot(self) -> dict:
-        w = self.win; port = w.tv_port(); mine = w.brand.input_of(port[1]) if port else ""
+        w = self.win; port = w.tv_port(); mine = w.brand.input_of(port[1]) if port else ""; n = w.brand.port_of(w.fg["id"]) if w.fg else 0; now = w.brand.input_of(n) if n else ""
         return {"state": w.state, "status": w.status.text(), "ip": w.ip.text(), "pc_net": self.net(), "volume": w.vol.value(), "mute": w.mute.isChecked(),
-                "inputs": [{"id": d["id"], "label": tr("{name} (computer)", name=d["label"]) if d["id"] == mine else d["label"]} for d in w.inputs],
+                "inputs": [{"id": d["id"], "label": tr("{name} (computer)", name=d["label"]) if d["id"] == mine else d["label"], "pc": d["id"] == mine, "on": d["id"] == now} for d in w.inputs],
                 "apps": [{"id": i, "title": w.launch[i], "icon": w._icon_ver.get(i, 0), "fav": i in w.fav, "rec": i in w.recent} for i in w.apps_order],
                 "fg": w.fg, "err": {"n": w.err_seq, "msg": w.err_msg}, "kb": w.kb, "yt": w.yt_mode(), "theme": w.theme_snapshot(), "https_port": w.web.sport if w.web else None,
                 "airrx": w.airrx_state(), "elem": w.elem_state(), "screen": w.screen_state(), "down_tv": w.player.down_tv if koditv.available() else None,
@@ -104,7 +104,7 @@ class Phone:
         elif do == "mute": w.set_mute(bool(d.get("on")))
         elif do == "input":
             if str(d.get("id")) not in [x["id"] for x in w.inputs]: return fail(tr("invalid input"))
-            w.ask_tv("set_input", str(d["id"]))
+            w.keep_media(); w.ask_tv("set_input", str(d["id"]))
         elif do in ("launch", "fav"):
             if d.get("id") not in w.launch: return fail(tr("unknown app"))
             (w._launch if do == "launch" else w._fav_toggle)(d["id"])
