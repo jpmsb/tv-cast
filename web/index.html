@@ -313,6 +313,8 @@ body.typing nav,body.typing .now,body.typing .fbar{display:none}
    <div><h3 class="cap">TV</h3><div class="list">
      <button class="li" data-sheet="sh-scr" data-ic="cam" data-c="#5e5ce6"><span class="lx">See the TV screen</span><i class="chev"></i></button>
      <label class="li" data-ic="power" data-c="#30a0a0"><span class="lx">When turned on, open</span><select id="onpow"></select></label>
+     <label class="li" data-ic="remote" data-c="#0a84ff"><span class="lx"><span>Turn on when opening the remote</span><small>Not in the 10 minutes after the TV is turned off</small></span><input type="checkbox" class="sw" id="wk-open"></label>
+     <label class="li" data-ic="cast" data-c="#ff9f0a"><span class="lx"><span>Turn on when needed</span><small>When casting, opening an app or showing the computer</small></span><input type="checkbox" class="sw" id="wk-use"></label>
      <label class="li hide" id="dl-row" data-ic="down2" data-c="#30b14f"><span class="lx"><span>Download while paused</span><small>Shows on the TV how much was downloaded and how much is left in Elementum videos</small></span><input type="checkbox" class="sw" id="dl-tv"></label>
      <button class="li" data-sheet="sh-info" data-ic="tv" data-c="#6e6e78"><span class="lx">About the TV</span><i class="chev"></i></button></div></div>
    <div id="rx-box" class="hide"><h3 class="cap">Computer</h3><div class="list">
@@ -451,7 +453,9 @@ if(T){try{sessionStorage.setItem("tvt",T);localStorage.setItem("tvt",T)}catch(_)
 const AUTH=T?{"Authorization":"Bearer "+T}:{};if(PK)AUTH["X-TVCast-PC"]=PK;
 const stSet=(n,v)=>{const e=$("#status"),t=n+(v||"");if(e.textContent===t&&e._v===v)return;e._v=v;e.replaceChildren(...[n,v].filter(Boolean).map(x=>{const y=document.createElement("span");y.textContent=x;return y}))};
 const toast=(m,ms)=>{const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove("show"),ms||3500)};
-async function act(o,ms){const ac=new AbortController(),to=setTimeout(()=>ac.abort(),ms||10000);try{const r=await fetch("/api/do",{method:"POST",headers:{"Content-Type":"application/json","X-TVCast":"1",...AUTH},body:JSON.stringify(o),signal:ac.signal});
+// with the TV off, what needs it waits for it to turn on
+const wkNeeds=o=>!!S&&!!S.wake&&S.wake.use&&S.state!=="ok"&&(["launch","input","url","play"].includes(o.do)||(o.do==="cast"||o.do==="mirror")&&o.on===true||o.do==="screen"&&o.show==="pc"||o.do==="files"&&o.cmd==="play");
+async function act(o,ms){if(wkNeeds(o)){ms=(ms||10000)+62000;toast(tr("Turning on the TV… It takes a few seconds"),9000)}const ac=new AbortController(),to=setTimeout(()=>ac.abort(),ms||10000);try{const r=await fetch("/api/do",{method:"POST",headers:{"Content-Type":"application/json","X-TVCast":"1",...AUTH},body:JSON.stringify(o),signal:ac.signal});
  if(r.status===401){toast(tr("Invalid session: open the app link again"));return {}}let j;try{j=await r.json()}catch(_){toast(tr("Error {code}",{code:r.status}));return {}}if(!j.ok&&j.error)toast(j.error);return j}catch(e){toast(tr("No answer from the computer"));return {}}finally{clearTimeout(to)}}
 // background of the chosen option, which slides to the new one. No animation when it appears, on rotation and on resize
 function slide(box,gx,gy){let m=box._m;if(!m){m=box._m=document.createElement("i");m.className="sld";m.ariaHidden="true";box.prepend(m);new ResizeObserver(()=>slide(box,gx,gy)).observe(box)}
@@ -610,6 +614,10 @@ async function inputGo(i){buzz();if(i.on||(await act({do:"input",id:i.id})).ok)s
 $("#conn").onclick=()=>act({do:S&&S.state==="ok"?"disconnect":"connect"});
 $("#go").onclick=()=>act({do:"cast",on:!(S&&S.cast.running)});$("#cast-stop").onclick=()=>act({do:"cast",on:false});
 $("#q").oninput=render_apps;
+let wkT=0,wkIn=false;
+function wkState(w){if(!w)return;if(Date.now()>wkT){$("#wk-open").checked=w.open;$("#wk-use").checked=w.use}
+ if(!wkIn){wkIn=true;if(w.open)act({do:"wake"}).then(j=>{if(j.sent)toast(tr("Turning on the TV… It takes a few seconds"))})}}
+for(const k of["open","use"])$("#wk-"+k).onchange=async e=>{const on=e.target.checked;buzz();wkT=Date.now()+1500;const j=await act({do:"wakeset",[k]:on});if(!j.ok){wkT=0;e.target.checked=!on}};
 $("#onpow").onchange=e=>act({do:"onpower",value:e.target.value});
 let onKey="";
 function onState(o){if(!o)return;const e=$("#onpow"),k=JSON.stringify(o.options);if(k!==onKey){onKey=k;e.innerHTML="";for(const [v,t] of o.options)e.add(new Option(t,v))}if(document.activeElement!==e)e.value=o.value}
@@ -995,7 +1003,7 @@ async function apAsk(){if(apBusy||document.hidden||!apShown()||!apId())return;ap
  if(!j||!j.ok||j.app!==AP.id)return;const air=j.air||"",play=air==="screen"?"":Date.now()>AP.t?j.play:AP.play;if(play!==AP.play||air!==AP.air){AP.play=play;AP.air=air;tvRow()}}
 setInterval(apAsk,3000);
 async function apExit(){const id=AP.id;if(!id||AP.out)return;buzz();const n=AP.out=Date.now();tvRow();const end=()=>{if(AP.out===n){AP.out=0;tvRow()}};if((await act({do:"closeapp",id})).ok)setTimeout(end,9000);else end()}
-function tvRow(){const c=S&&S.state==="ok"&&S.screen,ok=!!(c&&c.pc),on=ok&&c.on,vid=PL&&PL.active,b=$("#tvrow-b"),show=ok&&(tab==="mouse"&&mTo==="pc"||on&&(tab==="ctl"||tab==="mouse"));
+function tvRow(){const up=!!S&&S.state==="ok",c=S&&(up||S.wake&&S.wake.use)&&S.screen,ok=!!(c&&c.pc),on=ok&&c.on,vid=PL&&PL.active,b=$("#tvrow-b"),show=ok&&up&&(tab==="mouse"&&mTo==="pc"||on&&(tab==="ctl"||tab==="mouse"));
  const app=apUi(),ap=!show&&app&&apShown(),small=ap&&AP.play==="paused"?tr("Paused on the TV"):tr("On the TV now");
  $("#tvrow").classList.toggle("hide",!show&&!ap);document.body.classList.toggle("tvr",!!(show||ap));if($("#tvrow-s").textContent!==small)$("#tvrow-s").textContent=small;b.dataset.ap=ap?"1":"";
  $("#fgrow").classList.toggle("hide",!app);const x=$("#app-close");if(app){$("#fg-t").textContent=apName();x.disabled=!!AP.out;x.textContent=AP.out?tr("Leaving…"):tr("Exit");x.ariaLabel=tr("Exit {name}",{name:apName()})}
@@ -1197,7 +1205,7 @@ function apply(s){S=s;applyTheme(s.theme);netDraw();const ok=s.state==="ok";
  for(const k of["audio","split"])$("#s-"+k).checked=s.settings[k];
  const ap=s.settings.transp===2;$("#s-width").disabled=ap;$("#s-width").closest(".li").classList.toggle("hide",ap);const spOk=s.settings.transp===0&&s.settings.audio;$("#splitw").classList.toggle("hide",!spOk);
  $("#go").textContent=s.cast.stopping?tr("Ending…"):s.cast.running?tr("Stop casting"):tr("Start casting");$("#go").classList.toggle("stop",s.cast.running);$("#go").disabled=s.cast.stopping;
- tvRow();rxState(s.airrx);elState(s.elem);$("#dl-row").classList.toggle("hide",typeof s.down_tv!=="boolean");if(Date.now()>dlT)$("#dl-tv").checked=!!s.down_tv;$("#castinfo").textContent=$("#castrow-t").textContent=s.cast.info;$("#castrow").classList.toggle("hide",!s.cast.running);$("#cast-stop").disabled=s.cast.stopping;$("#cast-q").textContent=(o.presets||[])[s.settings.preset]||"";kbState(s.kb,s.yt);pcState(s.pc);onState(s.onpower);
+ tvRow();rxState(s.airrx);elState(s.elem);$("#dl-row").classList.toggle("hide",typeof s.down_tv!=="boolean");if(Date.now()>dlT)$("#dl-tv").checked=!!s.down_tv;$("#castinfo").textContent=$("#castrow-t").textContent=s.cast.info;$("#castrow").classList.toggle("hide",!s.cast.running);$("#cast-stop").disabled=s.cast.stopping;$("#cast-q").textContent=(o.presets||[])[s.settings.preset]||"";kbState(s.kb,s.yt);pcState(s.pc);onState(s.onpower);wkState(s.wake);
  if(document.activeElement!==$("#vol")){$("#vol").value=s.volume;$("#voll").textContent=s.volume}$("#mute").checked=s.mute;
  const k=JSON.stringify(s.inputs);if(k!==$("#inp")._k){const I=$("#inp");I._k=k;I.innerHTML="";$("#inp-box").classList.toggle("hide",!s.inputs.length);
   for(const i of s.inputs){const b=document.createElement("button"),x=document.createElement("span"),t=document.createElement("span");b.className="li";b.dataset.ic="";x.className="lx";t.textContent=i.label;x.append(t);b.innerHTML=icon(i.pc?"pc":"input");b.append(x);
