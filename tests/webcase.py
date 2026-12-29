@@ -10,7 +10,7 @@ import webui
 
 STATE = {"state": "ok", "status": "Connected", "ip": "10.0.0.9", "pc_net": [], "volume": 9, "mute": False, "inputs": [{"id": "HDMI_1", "label": "HDMI 1"}], "apps": [], "fg": {"id": "x", "title": "X"},
          "err": {"n": 0, "msg": ""}, "kb": {"focus": False, "type": ""}, "yt": False, "theme": {"key": "auto", "auto": True, "dark": True, "ac": "#3daee9", "ach": "#fcfcfc", "veil": "#12141c", "opacity": 94},
-         "https_port": 0, "airrx": {"ok": False, "on": False, "running": False, "name": "", "pin": False, "device": "", "error": ""}, "screen": {"pc": False, "on": True, "back": ""}, "down_tv": None, "elem": None,
+         "https_port": 0, "airrx": {"ok": False, "on": False, "running": False, "name": "", "pin": False, "device": "", "error": ""}, "screen": {"pc": False, "on": True, "back": ""}, "wake": {"open": False, "use": False}, "down_tv": None, "elem": None,
          "onpower": {"value": "", "options": [["", "None"]]}, "pc": {"enabled": False, "ready": False, "info": "", "term": False}, "files": {"enabled": False}, "cast": {"running": False, "stopping": False, "info": ""},
          "settings": {"transp": 0, "mon": 0, "custom": "1920x1080", "preset": 0, "width": 0, "kbps": 5000, "fps": 30, "enc": 0, "audio": True, "split": False},
          "options": {k: ["a"] for k in ("transports", "monitors", "resolutions", "presets", "widths", "encoders")}}
@@ -35,6 +35,7 @@ class Core:
     def play_state(self): return {"active": False, "state": "IDLE"}
     def pwa_icon(self, n): return b""
     def take(self, d): self.calls.append(d); return dict(self.reply)
+    def wake_for(self, d): return None
     def screen_action(self, show): return self.take({"do": "screen", "show": show})
     action = play_action = app_action = kodi_action = mouse_action = pc_action = files_action = take
 
