@@ -983,28 +983,29 @@ function pcState(p){const show=mTo==="pc",e=$("#pc-info");e.classList.toggle("hi
 // the TV as the computer screen: one tap switches between media and HDMI
 let tvBusy=false;
 // an app of the TV on the screen: its name, whether it is paused and the way out. The TV does not tell the title nor the time
-let AP={id:"",play:"",out:0,t:0};
-function apId(){const f=S&&S.state==="ok"&&S.fg,on=f&&(S.apps||[]).some(a=>a.id===f.id)&&!(PL&&PL.active)&&!S.cast.running;return on?f.id:""}
+let AP={id:"",play:"",air:"",out:0,t:0};
+const apName=()=>AP.air==="screen"?tr("Screen via AirPlay"):AP.air==="video"?tr("Video via AirPlay"):S.fg.title;
+function apId(){const f=S&&S.state==="ok"&&S.fg,on=f&&(f.kind==="airplay"||(S.apps||[]).some(a=>a.id===f.id))&&!(PL&&PL.active)&&!S.cast.running;return on?f.id:""}
 const apShown=()=>tab==="ctl"||tab==="mouse"&&mTo==="tv";
-function apUi(){const id=apId();if(AP.id!==id){AP={id,play:"",out:0,t:0};if(id)setTimeout(apAsk,0)}
+function apUi(){const id=apId();if(AP.id!==id){AP={id,play:"",air:"",out:0,t:0};if(id)setTimeout(apAsk,0)}
  for(const b of $("#media").children){const m=b.dataset.m;b.classList.toggle("hide",!!AP.play&&(m==="stop"||m===(AP.play==="playing"?"play":"pause")))}return id}
 function apTap(m){if(AP.play&&(m==="play"||m==="pause")){AP.play=m==="play"?"playing":"paused";AP.t=Date.now()+2500;tvRow()}}
 let apBusy=false;
 async function apAsk(){if(apBusy||document.hidden||!apShown()||!apId())return;apBusy=true;let j=null;try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),8000);j=await api({do:"appstate"},ac.signal);clearTimeout(to)}catch(_){}apBusy=false;
- if(j&&j.ok&&j.app===AP.id&&Date.now()>AP.t&&j.play!==AP.play){AP.play=j.play;tvRow()}}
+ if(!j||!j.ok||j.app!==AP.id)return;const air=j.air||"",play=air==="screen"?"":Date.now()>AP.t?j.play:AP.play;if(play!==AP.play||air!==AP.air){AP.play=play;AP.air=air;tvRow()}}
 setInterval(apAsk,3000);
 async function apExit(){const id=AP.id;if(!id||AP.out)return;buzz();const n=AP.out=Date.now();tvRow();const end=()=>{if(AP.out===n){AP.out=0;tvRow()}};if((await act({do:"closeapp",id})).ok)setTimeout(end,9000);else end()}
 function tvRow(){const c=S&&S.state==="ok"&&S.screen,ok=!!(c&&c.pc),on=ok&&c.on,vid=PL&&PL.active,b=$("#tvrow-b"),show=ok&&(tab==="mouse"&&mTo==="pc"||on&&(tab==="ctl"||tab==="mouse"));
  const app=apUi(),ap=!show&&app&&apShown(),small=ap&&AP.play==="paused"?tr("Paused on the TV"):tr("On the TV now");
  $("#tvrow").classList.toggle("hide",!show&&!ap);document.body.classList.toggle("tvr",!!(show||ap));if($("#tvrow-s").textContent!==small)$("#tvrow-s").textContent=small;b.dataset.ap=ap?"1":"";
- $("#fgrow").classList.toggle("hide",!app);const x=$("#app-close");if(app){$("#fg-t").textContent=S.fg.title;x.disabled=!!AP.out;x.textContent=AP.out?tr("Leaving…"):tr("Exit");x.ariaLabel=tr("Exit {name}",{name:S.fg.title})}
- if(ap){if($("#tvrow-t").textContent!==S.fg.title)$("#tvrow-t").textContent=S.fg.title;b.classList.remove("hide","primary");b.disabled=!!AP.out;b.textContent=AP.out?tr("Leaving…"):tr("Exit");b.ariaLabel=tr("Exit {name}",{name:S.fg.title})}
+ $("#fgrow").classList.toggle("hide",!app);const x=$("#app-close");if(app){$("#fg-t").textContent=apName();x.disabled=!!AP.out;x.textContent=AP.out?tr("Leaving…"):tr("Exit");x.ariaLabel=tr("Exit {name}",{name:apName()})}
+ if(ap){b.classList.remove("hide","primary");b.disabled=!!AP.out;b.textContent=AP.out?tr("Leaving…"):tr("Exit");b.ariaLabel=tr("Exit {name}",{name:apName()});if($("#tvrow-t").textContent!==apName())$("#tvrow-t").textContent=apName()}
  const back=on?(vid&&PL.held?tr("Back to the video"):c.back?tr("Back to {name}",{name:c.back}):""):"";
  for(const e of document.querySelectorAll(".topc")){e.classList.toggle("hide",!ok||on&&tvBusy!=="pc");e.disabled=!!tvBusy;e.firstElementChild.textContent=tvBusy?tr("Switching…"):tr("Show the computer on the TV")}
  for(const e of document.querySelectorAll(".tomd")){e.classList.toggle("hide",!back||tvBusy==="pc");e.disabled=!!tvBusy;e.firstElementChild.textContent=tvBusy?tr("Switching…"):back}
  $("#q-pc").classList.toggle("hide",!ok||on&&tvBusy!=="pc");$("#q-pc").disabled=!!tvBusy;
  if(!ok)return;mTwo();
- const t=ap?S.fg.title:on?tr("Computer"):vid?PL.title||tr("Video"):S.fg?S.fg.title:tr("Another screen");if($("#tvrow-t").textContent!==t)$("#tvrow-t").textContent=t;
+ const t=ap?apName():on?tr("Computer"):vid?PL.title||tr("Video"):S.fg?S.fg.title:tr("Another screen");if($("#tvrow-t").textContent!==t)$("#tvrow-t").textContent=t;
  if(ap)return;b.classList.toggle("hide",on&&!back);b.classList.toggle("primary",!on);b.disabled=!!tvBusy;b.textContent=tvBusy?tr("Switching…"):on?(vid&&PL.held?tr("Back to the video"):back):tr("Show on the TV");b.ariaLabel=on?back:tr("Show the computer on the TV")}
 async function tvShow(x,stay){if(tvBusy)return false;buzz();tvBusy=x;tvRow();const j=await act({do:"screen",show:x},15000);tvBusy=false;if(j.ok&&S.screen)S.screen.on=x==="pc";tvRow();plPoll();
  if(j.ok&&!stay)$(x==="pc"?"#t-pc":"#t-ctl").onclick();return !!j.ok}
