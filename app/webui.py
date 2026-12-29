@@ -365,7 +365,7 @@ class WebUI:
                 try:
                     # These stay out of the interface thread: the mouse sends dozens of messages per second, and finding a video to play may take long.
                     res = (web.core.pc_auth(d) if d.get("do") == "pcauth" else web.core.pc_action(d) if d.get("to") == "pc" else web.core.files_action(d) if d.get("do") == "files" else web.core.mouse_action(d) if d.get("do") == "mouse" else web.core.app_action(d) if d.get("do") == "appstate" else web.core.kodi_action(d) if d.get("do") == "kodi" else web.core.play_action(d) if d.get("do") in ("play", "playctl") else web.core.screen_action(d.get("show")) if d.get("do") == "screen"
-                           else web.core.call_ui(lambda: web.core.action(d)))
+                           else web.core.wake_for(d) or web.core.call_ui(lambda: web.core.action(d)))
                 except Exception as e: res = {"ok": False, "error": str(e)[:200]}
                 extra = (self._pc_cookie(),) if res.get("pk") else ()
                 self._send(200, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8", extra)
