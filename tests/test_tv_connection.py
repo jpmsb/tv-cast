@@ -97,6 +97,11 @@ class NoticeTest(unittest.TestCase):
 
     def test_errors(self): self.assertEqual(WebOS.explain(TimeoutError("x")), "The TV did not answer."); self.assertIn("external apps", WebOS.explain("401 insufficient permissions"))
 
+    def test_what_an_app_plays(self):
+        for l, want in (([{"appId": "a", "playState": "paused"}, {"appId": "b", "playState": "playing"}], "paused"), ([{"appId": "a", "playState": "starting"}], ""), ([], ""), (None, ""), ([3], "")):
+            self.tv.call_sync = mock.Mock(return_value=({"foregroundAppInfo": l}, None)); self.assertEqual(self.tv.playing("a"), want)
+        self.tv.call_sync = mock.Mock(return_value=(None, "no")); self.assertRaises(OSError, self.tv.playing, "a")
+
     def test_icons_come_only_from_the_tv(self):
         for u in ("https://example.com/a.png", "file:///etc/passwd"): self.assertRaises(OSError, self.tv.icon, u)
 
