@@ -31,7 +31,7 @@ class WebOS(TV):
     POWER = {"Active": tr("Turned on"), "Screen Saver": tr("Screen saver"), "Screen Off": tr("Screen turned off"), "Suspend": tr("Standby"), "Active Standby": tr("Active standby")}
     SOUND_MODE = {"standard": tr("Standard"), "news": tr("News/clear voice"), "music": tr("Music"), "cinema": "Cinema", "sports": tr("Sports"), "game": tr("Game"),
                   "aiSoundPlus": "AI Sound Pro", "aiSound": "AI Sound"}
-    APPS = {"airplay": tr("AirPlay (mirroring)"), HOME: tr("Home screen"), "com.webos.app.livetv": tr("Live TV"), HDMI + "1": "HDMI 1",
+    APPS = {"airplay": "AirPlay", HOME: tr("Home screen"), "com.webos.app.livetv": tr("Live TV"), HDMI + "1": "HDMI 1",
             HDMI + "2": "HDMI 2", HDMI + "3": "HDMI 3", SAVER: tr("Screen saver")}
 
     def __init__(self, ip: str, load: Callable[[], dict] = dict, save: Callable[..., None] = lambda **k: None):
@@ -251,12 +251,12 @@ class WebOS(TV):
         if e: raise e if isinstance(e, OSError) else OSError(e)
         return _levels(p or {})
 
-    def playing(self, app: str) -> str:
+    def playing(self, app: str) -> tuple[str, tuple[str, ...]]:
         """The TV accepts a subscription to this but never sends the changes, so whoever wants them asks again."""
         p, e = self.call_sync("com.webos.media/getForegroundAppInfo", timeout=3)
         if e: raise e if isinstance(e, OSError) else OSError(e)
-        l = (p or {}).get("foregroundAppInfo"); s = [a.get("playState") for a in (l if isinstance(l, list) else []) if isinstance(a, dict) and a.get("appId") == app]
-        return next((x for x in ("playing", "paused") if x in s), "")
+        l = (p or {}).get("foregroundAppInfo"); l = [a for a in (l if isinstance(l, list) else []) if isinstance(a, dict) and a.get("appId") == app]; s = [a.get("playState") for a in l]
+        return next((x for x in ("playing", "paused") if x in s), ""), tuple(str(a["mediaId"]) for a in l if a.get("mediaId"))
 
     def capture(self, timeout: float = 6) -> bytes:
         """A picture of 960x540."""

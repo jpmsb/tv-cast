@@ -7,7 +7,7 @@ from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, QSize,
 from PyQt6.QtGui import QColor, QIcon, QImage, QLinearGradient, QPainter, QPen, QPolygonF
 from PyQt6.QtNetwork import QAbstractSocket, QNetworkInterface
 
-import koditv, pcbt, pcfiles, pcremote, pcstat, pcterm, playto, tvcast
+import airkind, koditv, pcbt, pcfiles, pcremote, pcstat, pcterm, playto, tvcast
 from i18n import tr
 from tv import KEYS, MEDIA
 
@@ -30,7 +30,7 @@ class Phone:
         self.win = win; self.pc_key = ""; self.gate = pcremote.PairGate(); self.files = pcfiles.Files(play=self._play_file)
         self.stats = pcstat.Stats(); self.term = pcterm.Terminal(); self.bt = pcbt.Bluetooth()
         self._app_icon: dict[int, bytes] = {}; self._pc_icons: dict[str, bytes] = {}; self._net: tuple[float, str, list] = (-math.inf, "", [])
-        self._app_lock = threading.Lock(); self._app_play: tuple[float, str, str] = (-math.inf, "", "")
+        self._app_lock = threading.Lock(); self._app_play: tuple[float, str, str, str] = (-math.inf, "", "", ""); self._air = airkind.AirKind()
 
     def call_ui(self, fn): return self.win.call_ui(fn)
 
@@ -42,7 +42,7 @@ class Phone:
         return {"state": w.state, "status": w.status.text(), "ip": w.ip.text(), "pc_net": self.net(), "volume": w.vol.value(), "mute": w.mute.isChecked(),
                 "inputs": [{"id": d["id"], "label": tr("{name} (computer)", name=d["label"]) if d["id"] == mine else d["label"], "pc": d["id"] == mine, "on": d["id"] == now} for d in w.inputs],
                 "apps": [{"id": i, "title": w.launch[i], "icon": w._icon_ver.get(i, 0), "fav": i in w.fav, "rec": i in w.recent} for i in w.apps_order],
-                "fg": w.fg, "err": {"n": w.err_seq, "msg": w.err_msg}, "kb": w.kb, "yt": w.yt_mode(), "theme": w.theme_snapshot(), "https_port": w.web.sport if w.web else None,
+                "fg": w.fg and {**w.fg, "kind": w.brand.kind(w.fg["id"])}, "err": {"n": w.err_seq, "msg": w.err_msg}, "kb": w.kb, "yt": w.yt_mode(), "theme": w.theme_snapshot(), "https_port": w.web.sport if w.web else None,
                 "airrx": w.airrx_state(), "elem": w.elem_state(), "screen": w.screen_state(), "down_tv": w.player.down_tv if koditv.available() else None,
                 "onpower": {"value": w.onpower, "options": w.onpower_options()},
                 "pc": {"enabled": w.pc_pref, "ready": w.pc.ready, "info": w.pc_status(), "term": w.term_pref}, "files": {"enabled": w.files_pref},
@@ -150,12 +150,18 @@ class Phone:
         with self._app_lock:
             tv, fg = w.tv, w.fg
             if not tv or not fg: return fail(tr("Not connected to the TV"))
-            t, app, play = self._app_play
+            t, app, play, air = self._app_play
             if app != fg["id"] or time.monotonic() - t > 1.5:
-                try: play = tv.playing(fg["id"])
+                try: play, ids = tv.playing(fg["id"])
                 except OSError as e: return fail(tv.explain(e))
-                app = fg["id"]; self._app_play = (time.monotonic(), app, play)
-        return {"ok": True, "app": app, "play": play}
+                app = fg["id"]; air = self._air.feed(play, ids, self._tv_shape) if w.brand.kind(app) == "airplay" else ""
+                self._app_play = (time.monotonic(), app, play, air)
+        return {"ok": True, "app": app, "play": play, "air": air}
+
+    def _tv_shape(self) -> str:
+        i = QImage.fromData(self.capture_jpeg(2.0))
+        if i.isNull(): return ""
+        i = i.convertToFormat(QImage.Format.Format_Grayscale8); return airkind.shape(i.constBits().asstring(i.sizeInBytes()), i.width(), i.height(), i.bytesPerLine())
 
     def mouse_action(self, d: dict) -> dict:
         """Cursor of the TV. It stays out of the interface thread, since dozens arrive per second."""

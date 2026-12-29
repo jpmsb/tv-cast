@@ -176,7 +176,7 @@ class TV(abc.ABC):
     def volume(self) -> tuple[int | None, bool | None]: ...
 
     @abc.abstractmethod
-    def playing(self, app: str) -> str: """What an app does with its video: playing, paused or empty if the TV does not tell."""
+    def playing(self, app: str) -> tuple[str, tuple[str, ...]]: """What an app does with its video, as playing, paused or empty if the TV does not tell, and the ids of what it plays."""
 
     @abc.abstractmethod
     def capture(self, timeout: float = 6) -> bytes: """Picture of the screen, as JPEG."""
