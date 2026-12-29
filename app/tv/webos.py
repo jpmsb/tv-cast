@@ -251,6 +251,13 @@ class WebOS(TV):
         if e: raise e if isinstance(e, OSError) else OSError(e)
         return _levels(p or {})
 
+    def playing(self, app: str) -> str:
+        """The TV accepts a subscription to this but never sends the changes, so whoever wants them asks again."""
+        p, e = self.call_sync("com.webos.media/getForegroundAppInfo", timeout=3)
+        if e: raise e if isinstance(e, OSError) else OSError(e)
+        l = (p or {}).get("foregroundAppInfo"); s = [a.get("playState") for a in (l if isinstance(l, list) else []) if isinstance(a, dict) and a.get("appId") == app]
+        return next((x for x in ("playing", "paused") if x in s), "")
+
     def capture(self, timeout: float = 6) -> bytes:
         """A picture of 960x540."""
         p, _ = self.call_sync("tv/executeOneShot", {}, timeout); uri = (p or {}).get("imageUri")
