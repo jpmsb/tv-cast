@@ -118,6 +118,16 @@ class PageTest(WebCase):
         self.js("apply({...S,fg:{id:'home',title:'Home'}})"); self.assertTrue(self.js(row)); self.assertEqual(len(self.js(bar)), 5); self.assertTrue(self.js("$('#fgrow').classList.contains('hide')")); self.js("apply({...S,fg:{id:'n',title:'Netflix'}})"); self.assertEqual(self.js("$('#tvrow-b').textContent"), "Exit"); time.sleep(.3)
         self.js("apply({...S,cast:{...S.cast,running:true}})"); self.assertTrue(self.js(row)); self.js("apply({...S,cast:{...S.cast,running:false},screen:{pc:true,on:true,back:'Netflix'},fg:{id:'hdmi',title:'HDMI'}});$('#tvrow-b').click()"); self.until("!tvBusy"); self.assertEqual([c["show"] for c in self.core.calls if c.get("do") == "screen"], ["media"])
 
+    def test_the_tv_turns_on_by_itself_only_if_allowed(self):
+        does = lambda k: [c for c in self.core.calls if c.get("do") == k]
+        self.assertEqual(does("wake"), []); self.core.calls.clear(); self.js("wkIn=false;apply({...S,wake:{open:true,use:false}});apply({...S})"); time.sleep(.3); self.assertEqual(len(does("wake")), 1); self.assertTrue(self.js("$('#wk-open').checked"))
+        self.js("$('#wk-use').click()"); time.sleep(.3); self.assertIs(does("wakeset")[0]["use"], True); self.assertNotIn("open", does("wakeset")[0])
+        off = "apply({...S,state:'err',screen:{pc:true,on:false,back:''},wake:{open:false,use:%s}})"; card = "$('#q-pc').classList.contains('hide')"
+        self.js(off % "false"); self.assertTrue(self.js(card)); self.assertFalse(self.js("wkNeeds({do:'launch'})"))
+        self.js(off % "true"); self.assertFalse(self.js(card)); self.assertTrue(self.js("$('#tvrow').classList.contains('hide')"))
+        self.assertEqual(self.js("[{do:'launch'},{do:'cast',on:true},{do:'cast',on:false},{do:'screen',show:'pc'},{do:'screen',show:'media'},{do:'files',cmd:'play'},{do:'files',cmd:'ls'},{do:'key'}].map(wkNeeds)"), [True, True, False, True, False, True, False, False])
+        self.js("act({do:'launch',id:'x'})"); self.assertIn("Turning on the TV", self.js("$('#toast').textContent"))
+
     def test_airplay_shows_up_as_an_app(self):
         self.core.app_action = lambda d: {"ok": True, "app": "airplay", "play": "paused"}; self.js("apply({...S,apps:[],fg:{id:'airplay',title:'AirPlay',kind:'airplay'}})"); self.until("AP.play==='paused'")
         self.assertEqual(self.js("[$('#tvrow').classList.contains('hide'),$('#tvrow-t').textContent,$('#tvrow-s').textContent,$('#tvrow-b').textContent]"), [False, "AirPlay", "Paused on the TV", "Exit"])
