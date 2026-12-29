@@ -7,6 +7,7 @@
  "Terminal opened": "Terminal aberto",
  "The phone {ip} opened a terminal on this computer": "O celular {ip} abriu um terminal neste computador",
  "The terminal is closed": "O terminal está fechado",
+ "The TV already switched to something else": "A TV já mudou para outra coisa",
  "Turn it on in the computer app: Connect the phone › Allow the terminal": "Ative no app do computador: Conectar o celular › Permitir o terminal",
  "Virtual monitor": "Monitor virtual",
  "Only one window (experimental)": "Só uma janela (experimental)",
