@@ -29,6 +29,18 @@ app = qt.QApplication([]); qt.BR = qt.Bridge(); qt._ORIG_PAL = qt.QPalette(app.p
 w = qt.Win(); qt.follow_system(app, w.retheme); w.show(); w.start_connect(True); QTest.qWait(500); p = w.phone; out = {"state": p.snapshot(), "do": []}
 for d in json.loads(sys.argv[1]): log.clear(); r = p.action(d); QTest.qWait(20); out["do"].append([r, list(log)])
 log.clear(); out["app"] = [p.app_action({}), p.app_action({}), len(log)]; log.clear(); out["mouse"] = [p.mouse_action({"dx": 5, "click": "left"}), p.mouse_action({"dx": float("nan")})]; QTest.qWait(80); out["moved"] = list(log)
+up = [True]; Fake.reachable = staticmethod(lambda ip, timeout=2: up[0]); wol = []; qt.wake_on_lan = lambda m: (wol.append(m), up.__setitem__(0, True)); qt.tvcast.save_cfg(mac="aa:bb:cc:dd:ee:ff"); wk = w.wake; qt.wake.SETTLE = .5; out["wake"] = z = {}
+def ask(d):
+    r = []; qt.bg(lambda: r.append(p.wake_for(d) or qt.call_ui(lambda: p.action(d)))); t = 0
+    while not r and t < 120: QTest.qWait(100); t += 1
+    return r and r[0]
+def sleep(since=0): up[0] = False; w._on_power("off", True); w._lost(w.tv); w._lost_t.stop(); w._retry.stop(); w.state = "err"; wk.off_at -= since; wol.clear(); log.clear()
+w.onpower = "input:HDMI_1"; sleep(); z["denied"] = [ask({"do": "launch", "id": "netflix"}), p.action({"do": "wake"}), len(wol)]
+z["set"] = [p.action({"do": "wakeset", "use": 1}), p.action({"do": "wakeset", "use": True, "open": True}), p.snapshot()["wake"], qt.tvcast.load_cfg()["gui"]["wake_use"]]
+z["quiet"] = [p.action({"do": "wake"})["sent"], len(wol)]; z["use"] = [ask({"do": "launch", "id": "netflix"}), bool(wol), [l for l in log if "launch" in l[0]]]; QTest.qWait(5500); z["kept"] = [l for l in log if "switchInput" in l[0]]
+z["awake"] = p.action({"do": "wake"})["sent"]; sleep(700); wk.asked = -1e9; z["open"] = [p.action({"do": "wake"})["sent"], len(wol)]; t = 0
+while not w.tv and t < 60: QTest.qWait(100); t += 1
+QTest.qWait(5500); z["chosen"] = [l for l in log if "switchInput" in l[0]]; w.onpower = ""
 i = qt.TvInfoDialog(w); i.show(); QTest.qWait(200); out["info"] = i.txt.text(); w.disconnect(); out["off"] = p.action({"do": "key", "name": "UP"}); w._shutdown(); print("@@" + json.dumps(out))
 """
 # what the phone asks, and the requests that reach the TV or the error
@@ -53,6 +65,9 @@ class WindowTest(unittest.TestCase):
         for (ask, want), (reply, sent) in zip(CASES, r["do"]):
             with self.subTest(ask): self.assertEqual((reply, sent), ({"ok": False, "error": want}, []) if isinstance(want, str) else ({"ok": True}, want))
         self.assertEqual(r["app"], [{"ok": True, "app": "netflix", "play": "paused", "air": ""}] * 2 + [1]); self.assertTrue(r["mouse"][0]["ok"]); self.assertFalse(r["mouse"][1]["ok"]); self.assertEqual([m[0] for m in r["moved"]], ["mouse", "mouse"]); self.assertIn("Netflix", r["info"]); self.assertEqual(r["off"]["error"], "Not connected to the TV")
+        z = r["wake"]; self.assertEqual(z["denied"], [{"ok": False, "error": "Not connected to the TV"}, {"ok": True, "sent": False}, 0]); self.assertEqual(z["set"], [{"ok": False, "error": "invalid request"}, {"ok": True}, {"open": True, "use": True}, True])
+        self.assertEqual(z["quiet"], [False, 0]); self.assertEqual(z["use"], [{"ok": True}, True, [["system.launcher/launch", {"id": "netflix"}]]]); self.assertEqual(z["kept"], [], "the choice for when the TV turns on took the place of the app")
+        self.assertFalse(z["awake"]); self.assertEqual(z["open"], [True, 3]); self.assertEqual(z["chosen"], [["tv/switchInput", {"inputId": "HDMI_1"}]])
 
 
 if __name__ == "__main__": unittest.main()
