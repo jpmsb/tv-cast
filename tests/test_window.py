@@ -49,10 +49,10 @@ class WindowTest(unittest.TestCase):
                    "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent", "PYTHONPATH": str(ROOT / "app"), "PYTHONDONTWRITEBYTECODE": "1"}
             p = subprocess.run([sys.executable, "-W", "ignore", "-c", CODE, json.dumps([c for c, _ in CASES])], env=env, capture_output=True, text=True, timeout=60)
         self.assertIn("@@", p.stdout, p.stderr[-1500:]); r = json.loads(p.stdout.split("@@")[1]); s = r["state"]
-        self.assertEqual((s["state"], s["volume"], s["fg"], s["kb"], s["inputs"]), ("ok", 11, {"id": "netflix", "title": "Netflix"}, {"focus": True, "type": "text"}, [{"id": "HDMI_1", "label": "PC", "pc": False, "on": False}]))
+        self.assertEqual((s["state"], s["volume"], s["fg"], s["kb"], s["inputs"]), ("ok", 11, {"id": "netflix", "title": "Netflix", "kind": "app"}, {"focus": True, "type": "text"}, [{"id": "HDMI_1", "label": "PC", "pc": False, "on": False}]))
         for (ask, want), (reply, sent) in zip(CASES, r["do"]):
             with self.subTest(ask): self.assertEqual((reply, sent), ({"ok": False, "error": want}, []) if isinstance(want, str) else ({"ok": True}, want))
-        self.assertEqual(r["app"], [{"ok": True, "app": "netflix", "play": "paused"}] * 2 + [1]); self.assertTrue(r["mouse"][0]["ok"]); self.assertFalse(r["mouse"][1]["ok"]); self.assertEqual([m[0] for m in r["moved"]], ["mouse", "mouse"]); self.assertIn("Netflix", r["info"]); self.assertEqual(r["off"]["error"], "Not connected to the TV")
+        self.assertEqual(r["app"], [{"ok": True, "app": "netflix", "play": "paused", "air": ""}] * 2 + [1]); self.assertTrue(r["mouse"][0]["ok"]); self.assertFalse(r["mouse"][1]["ok"]); self.assertEqual([m[0] for m in r["moved"]], ["mouse", "mouse"]); self.assertIn("Netflix", r["info"]); self.assertEqual(r["off"]["error"], "Not connected to the TV")
 
 
 if __name__ == "__main__": unittest.main()
