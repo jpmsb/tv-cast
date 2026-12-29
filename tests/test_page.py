@@ -115,8 +115,16 @@ class PageTest(WebCase):
         self.js("$('#media [data-m=play]').click()"); self.assertEqual(self.js(bar), ["rewind", "pause", "forward"]); self.js("apAsk()"); time.sleep(.3); self.assertEqual(self.js("AP.play"), "playing")       # the answer of before the tap does not undo it
         self.js("$('#t-tv').click()"); self.assertFalse(self.js(row)); self.js("$('#t-pc').click()"); self.assertTrue(self.js(row)); self.js("$('#t-ctl').click()"); self.core.calls.clear()
         self.js("$('#tvrow-b').click();$('#tvrow-b').click()"); self.assertEqual(self.js("$('#tvrow-b').textContent"), "Leaving…"); time.sleep(.3); self.assertEqual([c.get("id") for c in self.core.calls if c.get("do") == "closeapp"], ["n"])
-        self.js("apply({...S,fg:{id:'home',title:'Home'}})"); self.assertTrue(self.js(row)); self.assertEqual(len(self.js(bar)), 5); self.js("apply({...S,fg:{id:'n',title:'Netflix'}})"); self.assertEqual(self.js("$('#tvrow-b').textContent"), "Exit"); time.sleep(.3)
+        self.js("apply({...S,fg:{id:'home',title:'Home'}})"); self.assertTrue(self.js(row)); self.assertEqual(len(self.js(bar)), 5); self.assertTrue(self.js("$('#fgrow').classList.contains('hide')")); self.js("apply({...S,fg:{id:'n',title:'Netflix'}})"); self.assertEqual(self.js("$('#tvrow-b').textContent"), "Exit"); time.sleep(.3)
         self.js("apply({...S,cast:{...S.cast,running:true}})"); self.assertTrue(self.js(row)); self.js("apply({...S,cast:{...S.cast,running:false},screen:{pc:true,on:true,back:'Netflix'},fg:{id:'hdmi',title:'HDMI'}});$('#tvrow-b').click()"); self.until("!tvBusy"); self.assertEqual([c["show"] for c in self.core.calls if c.get("do") == "screen"], ["media"])
+
+    def test_leaving_from_the_apps_is_the_same_exit(self):
+        self.js("apply({...S,apps:[{id:'n',title:'Netflix'}],fg:{id:'n',title:'Netflix'}});document.querySelector('nav button[data-tab=apps]').click()"); self.assertEqual(self.js("[$('#fgrow').classList.contains('hide'),$('#fg-t').textContent,$('#app-close').textContent]"), [False, "Netflix", "Exit"])
+        self.js("$('#app-close').click()"); self.assertEqual(self.js("[$('#app-close').textContent,$('#app-close').disabled]"), ["Leaving…", True]); time.sleep(.3); self.assertEqual([c.get("id") for c in self.core.calls if c.get("do") == "closeapp"], ["n"])
+
+    def test_turning_off_the_tv_takes_two_taps(self):
+        off = lambda: [c for c in self.core.calls if c.get("what") == "off"]; label = "$('#pw-off').textContent"; tap = "$('#pw-off').click()"; self.js("$('#h-pw').click();" + tap); self.assertEqual(self.js(label), "Tap again to turn off the TV"); self.js(tap); time.sleep(.45); self.assertEqual(off(), [])
+        self.js("sheetClose('#pw-sheet');$('#h-pw').click()"); self.assertEqual(self.js(label), "Turn off the TV"); self.js(tap); time.sleep(.45); self.assertEqual(off(), []); self.js(tap); time.sleep(.3); self.assertEqual(len(off()), 1);
 
     def test_every_input_is_one_tap_away_in_its_sheet(self):
         self.js("apply({...S,screen:{pc:true,on:false,back:''},inputs:[{id:'HDMI_1',label:'PC',pc:true,on:false},{id:'HDMI_2',label:'HDMI 2',pc:false,on:false}]})"); shut = "$('#sh-snd').classList.contains('hide')"
