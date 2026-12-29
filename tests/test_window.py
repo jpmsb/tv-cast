@@ -9,7 +9,7 @@ import tvcast_qt as qt
 from PyQt6.QtTest import QTest
 log = []; qt.pcscreen.tv_port = lambda: None          # not the cable of this computer
 ANSWERS = {"com.webos.applicationManager/getForegroundAppInfo": {"appId": "netflix"}, "com.webos.service.tvpower/power/getPowerState": {"state": "Active"},
-           "com.webos.service.ime/registerRemoteKeyboard": {"currentWidget": {"focus": True, "contentType": "text"}}, "audio/getVolume": {"volumeStatus": {"volume": 11, "muteStatus": False}},
+           "com.webos.service.ime/registerRemoteKeyboard": {"currentWidget": {"focus": True, "contentType": "text"}}, "audio/getVolume": {"volumeStatus": {"volume": 11, "muteStatus": False}}, "com.webos.media/getForegroundAppInfo": {"foregroundAppInfo": [{"appId": "netflix", "playState": "paused"}]},
            "tv/getExternalInputList": {"devices": [{"id": "HDMI_1", "label": "PC"}]}, "com.webos.applicationManager/listLaunchPoints": {"launchPoints": [{"id": "netflix", "title": "Netflix"}]}}
 
 class Fake(qt.WebOS):
@@ -28,7 +28,7 @@ class Fake(qt.WebOS):
 app = qt.QApplication([]); qt.BR = qt.Bridge(); qt._ORIG_PAL = qt.QPalette(app.palette()); qt.apply_theme(app); qt.Win.brand = Fake
 w = qt.Win(); qt.follow_system(app, w.retheme); w.show(); w.start_connect(True); QTest.qWait(500); p = w.phone; out = {"state": p.snapshot(), "do": []}
 for d in json.loads(sys.argv[1]): log.clear(); r = p.action(d); QTest.qWait(20); out["do"].append([r, list(log)])
-log.clear(); out["mouse"] = [p.mouse_action({"dx": 5, "click": "left"}), p.mouse_action({"dx": float("nan")})]; QTest.qWait(80); out["moved"] = list(log)
+log.clear(); out["app"] = [p.app_action({}), p.app_action({}), len(log)]; log.clear(); out["mouse"] = [p.mouse_action({"dx": 5, "click": "left"}), p.mouse_action({"dx": float("nan")})]; QTest.qWait(80); out["moved"] = list(log)
 i = qt.TvInfoDialog(w); i.show(); QTest.qWait(200); out["info"] = i.txt.text(); w.disconnect(); out["off"] = p.action({"do": "key", "name": "UP"}); w._shutdown(); print("@@" + json.dumps(out))
 """
 # what the phone asks, and the requests that reach the TV or the error
@@ -36,7 +36,7 @@ CASES = [({"do": "key", "name": "UP"}, [["button", "UP"]]), ({"do": "vol", "valu
          ({"do": "input", "id": "HDMI_1"}, [["tv/switchInput", {"inputId": "HDMI_1"}]]), ({"do": "launch", "id": "netflix"}, [["system.launcher/launch", {"id": "netflix"}]]), ({"do": "media", "cmd": "play"}, [["media.controls/play", None]]),
          ({"do": "power", "what": "screen_off"}, [["com.webos.service.tvpower/power/turnOffScreen", None]]), ({"do": "url", "url": "a.com"}, [["system.launcher/open", {"target": "https://a.com"}]]),
          ({"do": "text", "delete": 2, "insert": "ab", "enter": True}, [["com.webos.service.ime/deleteCharacters", {"count": 2}], ["com.webos.service.ime/insertText", {"text": "ab", "replace": 0}], ["com.webos.service.ime/sendEnterKey", None]]),
-         ({"do": "soundout", "output": "headphone"}, [["com.webos.service.apiadapter/audio/changeSoundOutput", {"output": "headphone"}]]), ({"do": "closeapp"}, [["system.launcher/close", {"id": "netflix"}]]),
+         ({"do": "soundout", "output": "headphone"}, [["com.webos.service.apiadapter/audio/changeSoundOutput", {"output": "headphone"}]]), ({"do": "closeapp", "id": "netflix"}, [["system.launcher/close", {"id": "netflix"}]]), ({"do": "closeapp", "id": "amazon"}, "The TV already switched to something else"),
          ({"do": "key", "name": "X"}, "invalid key"), ({"do": "input", "id": "Z"}, "invalid input"), ({"do": "launch", "id": "Z"}, "unknown app"), ({"do": "media", "cmd": "Z"}, "invalid command"), ({"do": "power", "what": "Z"}, "invalid power action"),
          ({"do": "text", "insert": 3}, "invalid text"), ({"do": "soundout", "output": []}, "invalid sound output"), ({"do": "elem", "cmd": "Z"}, "invalid request"), ({"do": "Z"}, "unknown action")]
 
@@ -52,7 +52,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual((s["state"], s["volume"], s["fg"], s["kb"], s["inputs"]), ("ok", 11, {"id": "netflix", "title": "Netflix"}, {"focus": True, "type": "text"}, [{"id": "HDMI_1", "label": "PC", "pc": False, "on": False}]))
         for (ask, want), (reply, sent) in zip(CASES, r["do"]):
             with self.subTest(ask): self.assertEqual((reply, sent), ({"ok": False, "error": want}, []) if isinstance(want, str) else ({"ok": True}, want))
-        self.assertTrue(r["mouse"][0]["ok"]); self.assertFalse(r["mouse"][1]["ok"]); self.assertEqual([m[0] for m in r["moved"]], ["mouse", "mouse"]); self.assertIn("Netflix", r["info"]); self.assertEqual(r["off"]["error"], "Not connected to the TV")
+        self.assertEqual(r["app"], [{"ok": True, "app": "netflix", "play": "paused"}] * 2 + [1]); self.assertTrue(r["mouse"][0]["ok"]); self.assertFalse(r["mouse"][1]["ok"]); self.assertEqual([m[0] for m in r["moved"]], ["mouse", "mouse"]); self.assertIn("Netflix", r["info"]); self.assertEqual(r["off"]["error"], "Not connected to the TV")
 
 
 if __name__ == "__main__": unittest.main()
