@@ -135,6 +135,19 @@ class PageTest(WebCase):
             self.core.app_action = lambda d: {"ok": True, "app": "airplay", "play": "paused", "air": air}; self.js("apAsk()"); self.until(f"AP.air==='{air}'"); self.assertEqual(self.js("[$('#tvrow-t').textContent,$('#fg-t').textContent,$('#tvrow-s').textContent]"), [name, name, small])
         self.js("apply({...S,cast:{...S.cast,running:true}})"); self.assertTrue(self.js("$('#tvrow').classList.contains('hide')"))
 
+    def test_airplay_receiver_status_and_controls_on_the_phone(self):
+        text = "$('#rx-s').textContent"; off = "$('#rx-off').classList.contains('hide')"
+        self.js("rxState({ok:true,on:true,running:true,name:'PC',pin:false,device:'',error:''})")
+        self.assertEqual(self.js(text), "Shows up on the iPhone as “PC”"); self.assertTrue(self.js(off))
+        self.js("rxState({ok:true,on:true,running:true,name:'PC',pin:true,device:'',error:''})")
+        self.assertEqual(self.js(text), "Shows up on the iPhone as “PC”. The PIN is in the app on the computer")
+        self.js("rxState({ok:true,on:true,running:true,name:'PC',pin:false,device:'iPhone de Ana',error:''})")
+        self.assertEqual(self.js(text), "Connected: iPhone de Ana"); self.assertFalse(self.js(off))
+        self.core.calls.clear(); self.js("$('#rx-off').click()"); time.sleep(.3)
+        self.assertEqual([c.get("cmd") for c in self.core.calls if c.get("do") == "airrx"], ["disconnect"])
+        self.core.calls.clear(); self.js("rxState({ok:true,on:true,running:true,name:'PC',pin:false,device:'',error:''});$('#rx-on').click()"); time.sleep(.3)
+        self.assertEqual([c.get("on") for c in self.core.calls if c.get("do") == "airrx"], [False])
+
     def test_leaving_from_the_apps_is_the_same_exit(self):
         self.js("apply({...S,apps:[{id:'n',title:'Netflix'}],fg:{id:'n',title:'Netflix'}});document.querySelector('nav button[data-tab=apps]').click()"); self.assertEqual(self.js("[$('#fgrow').classList.contains('hide'),$('#fg-t').textContent,$('#app-close').textContent]"), [False, "Netflix", "Exit"])
         self.js("$('#app-close').click()"); self.assertEqual(self.js("[$('#app-close').textContent,$('#app-close').disabled]"), ["Leaving…", True]); time.sleep(.3); self.assertEqual([c.get("id") for c in self.core.calls if c.get("do") == "closeapp"], ["n"])
