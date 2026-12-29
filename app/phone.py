@@ -43,7 +43,7 @@ class Phone:
                 "inputs": [{"id": d["id"], "label": tr("{name} (computer)", name=d["label"]) if d["id"] == mine else d["label"], "pc": d["id"] == mine, "on": d["id"] == now} for d in w.inputs],
                 "apps": [{"id": i, "title": w.launch[i], "icon": w._icon_ver.get(i, 0), "fav": i in w.fav, "rec": i in w.recent} for i in w.apps_order],
                 "fg": w.fg and {**w.fg, "kind": w.brand.kind(w.fg["id"])}, "err": {"n": w.err_seq, "msg": w.err_msg}, "kb": w.kb, "yt": w.yt_mode(), "theme": w.theme_snapshot(), "https_port": w.web.sport if w.web else None,
-                "airrx": w.airrx_state(), "elem": w.elem_state(), "screen": w.screen_state(), "down_tv": w.player.down_tv if koditv.available() else None,
+                "airrx": w.airrx_state(), "elem": w.elem_state(), "screen": w.screen_state(), "wake": {"open": w.wake.open, "use": w.wake.use}, "down_tv": w.player.down_tv if koditv.available() else None,
                 "onpower": {"value": w.onpower, "options": w.onpower_options()},
                 "pc": {"enabled": w.pc_pref, "ready": w.pc.ready, "info": w.pc_status(), "term": w.term_pref}, "files": {"enabled": w.files_pref},
                 "cast": {"running": w.casting(), "stopping": w.cast_stopping, "info": w.cast_info.text()}, "settings": w.cast_settings(), "options": w.cast_options()}
@@ -99,6 +99,11 @@ class Phone:
             ok, text = w.elem_run(d["cmd"]); return {"ok": True, "text": text} if ok else fail(text)
         elif do == "onpower":
             if not w.set_onpower(str(d.get("value") or "")): return fail(tr("invalid option"))
+        elif do == "wake": return {"ok": True, "sent": w.wake.opened()}
+        elif do == "wakeset":
+            v = {k: d[k] for k in ("open", "use") if k in d}
+            if not v or not all(isinstance(x, bool) for x in v.values()): return fail(tr("invalid request"))
+            w.set_wake(**v)
         elif do == "key":
             if d.get("name") not in KEYS: return fail(tr("invalid key"))
             w.key(d["name"])
@@ -141,6 +146,12 @@ class Phone:
         elif do == "mirror": w.mirror(d.get("on") is not False, bool(d.get("window")))
         else: return fail(tr("unknown action"))
         return {"ok": True}
+
+    def wake_for(self, d: dict) -> dict | None:
+        """Before a request that needs the TV: turns it on if that was allowed, and blocks until it is ready. What to answer if it did not work.
+        The video, the files and the screen of the computer do it on their own."""
+        do = d.get("do")
+        return self.win.wake.need() if do in ("launch", "input", "url") or do in ("cast", "mirror") and d.get("on") is True and not self.win.casting() else None
 
     def screen_action(self, show: Any) -> dict: return self.win.screen_action(show)
 
@@ -185,6 +196,7 @@ class Phone:
         if cmd == "down_tv":           # a preference, so it also works with the TV off
             if not isinstance(val, bool): return fail(tr("invalid request"))
             self.win.set_down_tv(val); return {"ok": True}
+        if d.get("do") == "play" and (e := self.win.wake.need()): return e
         if not self.win.tv: return fail(tr("Not connected to the TV"))
         try:
             if d.get("do") == "play":
@@ -324,6 +336,7 @@ class Phone:
         return {**e, "ok": False} if e else self.files.handle(d)
 
     def _play_file(self, path: str) -> dict:
+        if e := self.win.wake.need(): raise pcfiles.FileError(e["error"])
         if not self.win.tv: raise pcfiles.FileError(tr("Not connected to the TV"))
         try: return self.win.player.start(path, local=True)
         except playto.PlayError as e: raise pcfiles.FileError(str(e))
