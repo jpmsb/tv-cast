@@ -287,7 +287,7 @@ body.typing nav,body.typing .now,body.typing .fbar{display:none}
 
   <section id="p-apps" class="hide">
     <input type="search" id="q" placeholder="Search apps" enterkeyhint="search" autocapitalize="off" autocomplete="off">
-    <div class="list hide" id="fgrow"><div class="li"><span class="lx"><span id="fg-t"></span><small>Open on the TV</small></span><button id="app-close" class="mini">Close</button></div></div>
+    <div class="list hide" id="fgrow"><div class="li"><span class="lx"><span id="fg-t"></span><small>Open on the TV</small></span><button id="app-close" class="mini">Exit</button></div></div>
     <div class="apps" id="apps"></div><div class="foot" style="text-align:center">Hold an app to add it to or remove it from the favorites.</div>
   </section>
 
@@ -561,7 +561,11 @@ function hold(b,fn,rep){
  for(const [t,k,ic] of [[tr("Back"),"BACK","ret"],[tr("Home"),"HOME","home"],[tr("Mute"),"MUTE","mute"],[tr("Menu"),"MENU","menu"]])mk("#pad",t,k).insertAdjacentHTML("afterbegin",icon(ic));for(const [t,k] of [[tr("Exit"),"EXIT"],[tr("Info"),"INFO"],[tr("Subtitle"),"CC"],[tr("Channel guide"),"GUIDE"],[tr("Channel list"),"LIST"]])mk("#numx",t,k);
  const m=$("#media");for(const [t,u] of [["rewind","rewind"],["play","play"],["pause","pause"],["stop","stop"],["forward","fastForward"]]){const b=document.createElement("button");b.innerHTML=icon(t);b.title=b.ariaLabel={rewind:tr("Rewind"),play:tr("Play"),pause:tr("Pause"),stop:tr("Stop"),forward:tr("Fast forward")}[t];b.dataset.m=t;b.onclick=()=>{buzz();apTap(t);act({do:"media",cmd:u})};m.append(b)}
  const c=$("#colors");for(const [k,col] of [["RED","#e01b24"],["GREEN","#2ec27e"],["YELLOW","#f5c211"],["BLUE","#3584e4"]]){const b=document.createElement("button");b.innerHTML="<i></i>";b.firstChild.style.background=col;b.title=b.ariaLabel={RED:tr("Red key"),GREEN:tr("Green key"),YELLOW:tr("Yellow key"),BLUE:tr("Blue key")}[k];b.onclick=()=>{buzz();act({do:"key",name:k})};c.append(b)}})();
-document.querySelectorAll("[data-do]").forEach(b=>b.onclick=()=>{if(b.dataset.do==="off"&&!confirm(tr("Turn off the TV?")))return;sheetClose("#pw-sheet");act({do:"power",what:b.dataset.do}).then(j=>{if(j.ok&&b.dataset.do.startsWith("screen"))pwSet(b.dataset.do==="screen_off");if(j.ok&&b.dataset.do==="wol")toast(tr("Turning on the TV… It takes a few seconds"))})});
+// turning off takes a second tap, and one that comes too soon is a slip of the finger
+let offT=0,offTo=0;
+function offLbl(){offT=0;clearTimeout(offTo);$("#pw-off span span").textContent=tr("Turn off the TV")}
+function offSure(){const n=Date.now();if(offT){if(n-offT<400)return false;offLbl();return true}buzz();offT=n;$("#pw-off span span").textContent=tr("Tap again to turn off the TV");offTo=setTimeout(offLbl,5000);return false}
+document.querySelectorAll("[data-do]").forEach(b=>b.onclick=()=>{if(b.dataset.do==="off"&&!offSure())return;sheetClose("#pw-sheet");act({do:"power",what:b.dataset.do}).then(j=>{if(j.ok&&b.dataset.do.startsWith("screen"))pwSet(b.dataset.do==="screen_off");if(j.ok&&b.dataset.do==="wol")toast(tr("Turning on the TV… It takes a few seconds"))})});
 for(const [id,ic,a,b] of [["pw-on","power",tr("Turn on the TV"),tr("Works with the TV in standby")],["pw-off","power",tr("Turn off the TV"),""],["pw-dark","moon",tr("Turn off the screen only"),tr("The sound goes on")],["pw-light","sun",tr("Turn on the screen"),tr("The TV is on, with only the screen off")],["pw-conn","link",tr("Disconnect"),tr("Only the app; the TV stays on")]])$("#"+id).innerHTML=icon(ic)+`<span><span>${a}</span>${b?`<small>${b}</small>`:""}</span>`;
 // TV screen: one tap turns it off or on. The state comes from the TV, which also turns the screen on by itself when a remote key is pressed
 let pwOk=false,pwS="",pwN=0,pwT=0;
@@ -575,7 +579,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)pwSoon(300
 document.addEventListener("click",e=>{if(pwS==="Screen Off"&&e.target.closest("#rcsec,#sh-keys,#p-apps,#p-mouse")&&!e.target.closest("#scr-tg"))pwSoon(2800)});
 $("#h-set").innerHTML=icon("gear");$("#set-bk").innerHTML=icon("left");$("#h-set").onclick=()=>{buzz();document.querySelector("nav button[data-tab=set]").click()};$("#set-bk").onclick=()=>{buzz();document.querySelector(`nav button[data-tab=${setFrom}]`).click()};
 $("#net-setb").onclick=()=>{sheetClose("#net-sheet");setTimeout(()=>$("#h-set").onclick(),60)};$("#cast-files").onclick=()=>{buzz();document.querySelector("nav button[data-tab=files]").click()};
-$("#h-pw").innerHTML=icon("power");$("#h-pw").onclick=()=>{buzz();$("#pw-pc").classList.toggle("hide",!(tab==="mouse"&&mTo==="pc"&&location.protocol==="https:"));pwRead();sheetOpen("#pw-sheet")};
+$("#h-pw").innerHTML=icon("power");$("#h-pw").onclick=()=>{buzz();$("#pw-pc").classList.toggle("hide",!(tab==="mouse"&&mTo==="pc"&&location.protocol==="https:"));offLbl();pwRead();sheetOpen("#pw-sheet")};
 $("#pw-conn").onclick=()=>{sheetClose("#pw-sheet");$("#conn").onclick()};$("#off-conn").onclick=()=>$("#conn").onclick();$("#off-wol").onclick=()=>$("#pw-on").onclick();
 for(const [id,ic,k] of [["#h-vd","vdown","VOLUMEDOWN"],["#h-vu","vup","VOLUMEUP"]]){$(id).innerHTML=icon(ic);hold($(id),()=>act({do:"key",name:k}),true)}
 // tap on the header: addresses of the TV and the computer; tapping an address copies it
@@ -929,7 +933,7 @@ async function loadInfo(){if(infoBusy)return;infoBusy=true;const el=$("#tvinfo")
  clearTimeout(to);infoBusy=false}
 $("#info-r").onclick=loadInfo;
 $("#sndout").onchange=async e=>{const j=await act({do:"soundout",output:e.target.value});if(!j.ok)loadInfo()};
-$("#app-close").onclick=()=>{if(confirm(tr("Close the app that is open on the TV?")))act({do:"closeapp"})};
+$("#app-close").onclick=apExit;
 // Android share to the TV: opens /share with the link, asks and only then sends, since a GET does nothing by itself
 try{if(location.pathname==="/share"){const q=new URLSearchParams(QS0);let u=(q.get("url")||"").trim();
   if(!/^https?:\/\//i.test(u)){const m=(q.get("text")||"").match(/https?:\/\/[^\s]+/i);u=m?m[0]:""}
@@ -993,6 +997,7 @@ async function apExit(){const id=AP.id;if(!id||AP.out)return;buzz();const n=AP.o
 function tvRow(){const c=S&&S.state==="ok"&&S.screen,ok=!!(c&&c.pc),on=ok&&c.on,vid=PL&&PL.active,b=$("#tvrow-b"),show=ok&&(tab==="mouse"&&mTo==="pc"||on&&(tab==="ctl"||tab==="mouse"));
  const app=apUi(),ap=!show&&app&&apShown(),small=ap&&AP.play==="paused"?tr("Paused on the TV"):tr("On the TV now");
  $("#tvrow").classList.toggle("hide",!show&&!ap);document.body.classList.toggle("tvr",!!(show||ap));if($("#tvrow-s").textContent!==small)$("#tvrow-s").textContent=small;b.dataset.ap=ap?"1":"";
+ $("#fgrow").classList.toggle("hide",!app);const x=$("#app-close");if(app){$("#fg-t").textContent=S.fg.title;x.disabled=!!AP.out;x.textContent=AP.out?tr("Leaving…"):tr("Exit");x.ariaLabel=tr("Exit {name}",{name:S.fg.title})}
  if(ap){if($("#tvrow-t").textContent!==S.fg.title)$("#tvrow-t").textContent=S.fg.title;b.classList.remove("hide","primary");b.disabled=!!AP.out;b.textContent=AP.out?tr("Leaving…"):tr("Exit");b.ariaLabel=tr("Exit {name}",{name:S.fg.title})}
  const back=on?(vid&&PL.held?tr("Back to the video"):c.back?tr("Back to {name}",{name:c.back}):""):"";
  for(const e of document.querySelectorAll(".topc")){e.classList.toggle("hide",!ok||on&&tvBusy!=="pc");e.disabled=!!tvBusy;e.firstElementChild.textContent=tvBusy?tr("Switching…"):tr("Show the computer on the TV")}
@@ -1152,7 +1157,7 @@ function kbState(kb,yt){const on=!!(kb&&kb.focus);$("#kbdot").className="dot"+(o
  $("#kbchip").classList.toggle("hide",!on);
  if(on&&!kbFocus){$("#kb").value="";kbPrev=""}   // new field on the TV: start empty
  kbFocus=on}
-function render_apps(){if(!S)return;$("#fgrow").classList.toggle("hide",!(S.fg&&S.state==="ok"));$("#fg-t").textContent=S.fg?S.fg.title:"";appsOld=tab!=="apps";if(appsOld)return;const q=$("#q").value.toLowerCase(),a=$("#apps");a.innerHTML="";let sec="";
+function render_apps(){if(!S)return;appsOld=tab!=="apps";if(appsOld)return;const q=$("#q").value.toLowerCase(),a=$("#apps");a.innerHTML="";let sec="";
  for(const x of S.apps){if(q&&!x.title.toLowerCase().includes(q))continue;
   const g=x.fav?tr("Favorites"):x.rec?tr("Recent"):tr("All apps");
   if(!q&&g!==sec&&(sec||g!==tr("All apps"))){sec=g;const h=document.createElement("div");h.className="cap";h.style.gridColumn="1/-1";h.textContent=g;a.append(h)}
