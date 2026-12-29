@@ -1,6 +1,6 @@
 """What the page of the phone can see and ask. webui calls it from the threads of the HTTP server, and what has to be in the interface
 thread goes through call_ui."""
-import math, os, re, secrets, time
+import math, os, re, secrets, threading, time
 from typing import Any
 
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, QSize, Qt
@@ -30,6 +30,7 @@ class Phone:
         self.win = win; self.pc_key = ""; self.gate = pcremote.PairGate(); self.files = pcfiles.Files(play=self._play_file)
         self.stats = pcstat.Stats(); self.term = pcterm.Terminal(); self.bt = pcbt.Bluetooth()
         self._app_icon: dict[int, bytes] = {}; self._pc_icons: dict[str, bytes] = {}; self._net: tuple[float, str, list] = (-math.inf, "", [])
+        self._app_lock = threading.Lock(); self._app_play: tuple[float, str, str] = (-math.inf, "", "")
 
     def call_ui(self, fn): return self.win.call_ui(fn)
 
@@ -128,6 +129,7 @@ class Phone:
             if not isinstance(d.get("output"), str) or d["output"] not in w.brand.SOUND_OUT: return fail(tr("invalid sound output"))
             w.ask_tv("set_sound_output", d["output"])
         elif do == "closeapp":
+            if d.get("id") and (not w.fg or w.fg["id"] != d["id"]): return fail(tr("The TV already switched to something else"))
             if not w.close_front(): return fail(tr("no app to close"))
         elif do == "toast": w.ask_tv("toast", str(d.get("text", ""))[:200])
         elif do == "url":
@@ -141,6 +143,19 @@ class Phone:
         return {"ok": True}
 
     def screen_action(self, show: Any) -> dict: return self.win.screen_action(show)
+
+    def app_action(self, d: dict) -> dict:
+        """What the app on the screen does. Phones that ask at the same time share one reading."""
+        w = self.win
+        with self._app_lock:
+            tv, fg = w.tv, w.fg
+            if not tv or not fg: return fail(tr("Not connected to the TV"))
+            t, app, play = self._app_play
+            if app != fg["id"] or time.monotonic() - t > 1.5:
+                try: play = tv.playing(fg["id"])
+                except OSError as e: return fail(tv.explain(e))
+                app = fg["id"]; self._app_play = (time.monotonic(), app, play)
+        return {"ok": True, "app": app, "play": play}
 
     def mouse_action(self, d: dict) -> dict:
         """Cursor of the TV. It stays out of the interface thread, since dozens arrive per second."""
