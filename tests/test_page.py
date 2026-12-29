@@ -118,6 +118,13 @@ class PageTest(WebCase):
         self.js("apply({...S,fg:{id:'home',title:'Home'}})"); self.assertTrue(self.js(row)); self.assertEqual(len(self.js(bar)), 5); self.assertTrue(self.js("$('#fgrow').classList.contains('hide')")); self.js("apply({...S,fg:{id:'n',title:'Netflix'}})"); self.assertEqual(self.js("$('#tvrow-b').textContent"), "Exit"); time.sleep(.3)
         self.js("apply({...S,cast:{...S.cast,running:true}})"); self.assertTrue(self.js(row)); self.js("apply({...S,cast:{...S.cast,running:false},screen:{pc:true,on:true,back:'Netflix'},fg:{id:'hdmi',title:'HDMI'}});$('#tvrow-b').click()"); self.until("!tvBusy"); self.assertEqual([c["show"] for c in self.core.calls if c.get("do") == "screen"], ["media"])
 
+    def test_airplay_shows_up_as_an_app(self):
+        self.core.app_action = lambda d: {"ok": True, "app": "airplay", "play": "paused"}; self.js("apply({...S,apps:[],fg:{id:'airplay',title:'AirPlay',kind:'airplay'}})"); self.until("AP.play==='paused'")
+        self.assertEqual(self.js("[$('#tvrow').classList.contains('hide'),$('#tvrow-t').textContent,$('#tvrow-s').textContent,$('#tvrow-b').textContent]"), [False, "AirPlay", "Paused on the TV", "Exit"])
+        for air, name, small in (("video", "Video via AirPlay", "Paused on the TV"), ("screen", "Screen via AirPlay", "On the TV now")):
+            self.core.app_action = lambda d: {"ok": True, "app": "airplay", "play": "paused", "air": air}; self.js("apAsk()"); self.until(f"AP.air==='{air}'"); self.assertEqual(self.js("[$('#tvrow-t').textContent,$('#fg-t').textContent,$('#tvrow-s').textContent]"), [name, name, small])
+        self.js("apply({...S,cast:{...S.cast,running:true}})"); self.assertTrue(self.js("$('#tvrow').classList.contains('hide')"))
+
     def test_leaving_from_the_apps_is_the_same_exit(self):
         self.js("apply({...S,apps:[{id:'n',title:'Netflix'}],fg:{id:'n',title:'Netflix'}});document.querySelector('nav button[data-tab=apps]').click()"); self.assertEqual(self.js("[$('#fgrow').classList.contains('hide'),$('#fg-t').textContent,$('#app-close').textContent]"), [False, "Netflix", "Exit"])
         self.js("$('#app-close').click()"); self.assertEqual(self.js("[$('#app-close').textContent,$('#app-close').disabled]"), ["Leaving…", True]); time.sleep(.3); self.assertEqual([c.get("id") for c in self.core.calls if c.get("do") == "closeapp"], ["n"])
