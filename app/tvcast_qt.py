@@ -19,7 +19,7 @@ from i18n import tr, trn
 import tvcast, webui, ytkb, gshort, playto, airrecv, pcremote, pwfocus, netlog, pcscreen
 from entries import APP_ID, fix_autostart, install_launcher, set_autostart
 from qrcode_min import qr_matrix
-import elempatch, koditv, kodilink, kodiwidget
+import elempatch, koditv, kodilink, kodiwidget, wake
 from phone import Phone
 from tv import mac_of, my_ip, wake_on_lan
 from tv.webos import WebOS
@@ -835,6 +835,7 @@ class PlayWidget(QWidget):
         if not f: return
         sub, self.sub = self.sub, None; self.sbtn.setText(tr("Subtitles…"))
         def work():
+            if e := self.win.wake.need(): return e
             try: return {"ok": True, **self.win.player.start(f, local=True, sub=sub)}
             except playto.PlayError as e: return e.reply()
             except Exception as e: return {"ok": False, "error": tr("Unexpected failure: {error}", error=str(e)[:100])}
@@ -865,7 +866,7 @@ class PlayWidget(QWidget):
 
     def refresh(self):
         st = self.win.player.state(); on = bool(self.win.tv); act = st["active"]
-        self.busy(False if on else False); self.go.setEnabled(on); self.fbtn.setEnabled(on)
+        self.busy(False if on else False); self.go.setEnabled(on or self.win.wake.use); self.fbtn.setEnabled(on or self.win.wake.use)
         self.title.setText(st["title"] if act else tr("Nothing playing"))
         txt = {"LOADING": tr("Opening on the TV…"), "PLAYING": tr("Playing"), "PAUSED": tr("Paused"), "BUFFERING": tr("Loading…")}.get(st["state"], "") if act else ""
         if act and st["kind"] == "youtube": txt = tr("Playing in the YouTube app of the TV (use the TV remote to pause or skip)")
@@ -1176,7 +1177,7 @@ class Win(QMainWindow):
         self._probe_n = 0; self._cast_live = False; self.cast_stopping = False; self.web = None
         self._recon = None; self._tv_power = None; self._tv_left = None; self._netlog = None
         self.onpower = ""; self.onpower_label = ""; self._tv_was_off = False; self._down_since = self._down_last = 0.0
-        self.files_pref = self.term_pref = False; self.phone = Phone(self)
+        self.files_pref = self.term_pref = False; self.phone = Phone(self); self.wake = wake.Waker(self); self._hdmi = tvcast.load_cfg().get("hdmi_pc") is True
         self.pc_pref = False; self.pc = pcremote.PcControl(lambda: ui(self._pc_changed)); self.pwatch = pwfocus.PasswordWatch(); self.pw_pref = self.a11y_mine = False; self.pcask = None
         self._port = (0.0, None); self._scr_lock = threading.Lock(); self._desk = False; self._desk_t = 0.0; self._media_app = ""; self._desk_prev = str(tvcast.load_cfg().get("pc_prim") or "")
         self.pc.tv_out = lambda: (self.tv_port() or ("", 0))[0]; self.pc.tv_on = lambda: bool(self.tv) and self.on_pc_screen(); self.pc_favs = None
@@ -1300,7 +1301,7 @@ class Win(QMainWindow):
     def show_front(self):
         self.showNormal(); self.raise_(); self.activateWindow()
 
-    def _auto_on(self): return self.autoconn.isChecked()
+    def _auto_on(self): return self.autoconn.isChecked() or self.wake.waiting()
 
     # ================= pages =================
     def combo(self, items, sel=0):
@@ -1340,7 +1341,7 @@ class Win(QMainWindow):
             self.kodibtn.clicked.connect(self.open_kodi); h.addWidget(self.kodibtn)
         g.addLayout(h, 2, 0, 1, 4)
         v.addWidget(b)
-        self.go = QPushButton(tr("Start casting")); self.go.setObjectName("go"); self.go.setProperty("casting", False); self.go.clicked.connect(self.on_cast)
+        self.go = QPushButton(tr("Start casting")); self.go.setObjectName("go"); self.go.setProperty("casting", False); self.go.clicked.connect(self.cast_clicked)
         self.cast_info = QLabel(""); self.cast_info.setObjectName("cap"); self.cast_info.setWordWrap(True); self.cast_info.setFixedHeight(28)
         self.cast_info.setAlignment(Qt.AlignmentFlag.AlignTop)
         v.addWidget(self.go); v.addWidget(self.cast_info)
@@ -1356,6 +1357,10 @@ class Win(QMainWindow):
         self.gsc.setToolTip(tr("Controls the TV from any program. The suggested keys are in System Settings > Shortcuts > TV Cast, where you can change them"))
         self.gsc.toggled.connect(lambda on: (self._gsc_apply(on), self._save()))
         gl.addWidget(self.autostart, 0, 0); gl.addWidget(self.autoconn, 0, 1); gl.addWidget(self.notif, 1, 0); gl.addWidget(self.gsc, 1, 1)
+        self.wkopen = QCheckBox(tr("Turn on the TV when the phone opens the remote")); self.wkuse = QCheckBox(tr("Turn on the TV when something needs it"))
+        self.wkopen.setToolTip(tr("Not in the 10 minutes after the TV is turned off")); self.wkuse.setToolTip(tr("When casting, opening an app or showing the computer"))
+        self.wkopen.clicked.connect(lambda on: self.set_wake(open=on)); self.wkuse.clicked.connect(lambda on: self.set_wake(use=on))
+        gl.addWidget(self.wkopen, 2, 0, 1, 2); gl.addWidget(self.wkuse, 2, 2)
         v.addWidget(b); v.addStretch(1)
         return w
 
@@ -1440,7 +1445,7 @@ class Win(QMainWindow):
 
     def _app_click(self, it):
         i = it.data(Qt.ItemDataRole.UserRole)
-        if i: self._launch(i)
+        if i: self.when_tv(lambda: self._launch(i))
 
     def _launch(self, i):
         self.ask_tv("launch", i)
@@ -1487,7 +1492,7 @@ class Win(QMainWindow):
             t["st"] = m.addAction(""); t["st"].setEnabled(False)
             m.addSeparator()
             t["scr"] = m.addAction(""); t["scr"].triggered.connect(self.toggle_screen)
-            t["cast"] = m.addAction(""); t["cast"].triggered.connect(self.on_cast)
+            t["cast"] = m.addAction(""); t["cast"].triggered.connect(self.cast_clicked)
             qm = m.addMenu(tr("Quick controls")); t["qm"] = []
             for lbl, fn in (("Volume +", lambda: self.key("VOLUMEUP")), ("Volume −", lambda: self.key("VOLUMEDOWN")), (tr("Mute / sound"), lambda: self.key("MUTE")),
                             (tr("TV home"), lambda: self.key("HOME")), (tr("Back"), lambda: self.key("BACK")),
@@ -1508,7 +1513,7 @@ class Win(QMainWindow):
         t = self._tm; on = bool(self.tv)
         t["st"].setText(f"● {self.status.text()}"); t["cast"].setText(tr("Stop casting") if self.casting() else tr("Start casting"))
         for a in t["qm"] + [t["off"], t["kb"], t["ms"]]: a.setEnabled(on)
-        t["scr"].setText(tr("Back to the media on the TV") if on and self.on_pc_screen() else tr("Use the computer on the TV (HDMI)")); t["scr"].setEnabled(on)
+        t["scr"].setText(tr("Back to the media on the TV") if on and self.on_pc_screen() else tr("Use the computer on the TV (HDMI)")); t["scr"].setEnabled(on or self.wake.use)
         t["wol"].setEnabled(not on)
         t["conn"].setText({"ok": tr("Disconnect from the TV"), "busy": tr("Cancel")}.get(self.state, tr("Connect to the TV")))
         for k in ("qr", "link"): t[k].setVisible(bool(self.web))
@@ -1585,7 +1590,7 @@ class Win(QMainWindow):
         self.fg = None; self.fg_seen = False; self._probe_n = 0; self._tv_power = None
         if getattr(self, "_lost_t", None) and self._lost_t.isActive(): self._lost_t.stop()  # it came back fast, so no warning
         else: self.notify(tr("TV connected"), ip)
-        self._down_since = self._down_last = 0.0
+        self._down_since = self._down_last = 0.0; self.wake.connected()
         def keep():  # outside the interface thread
             tvcast.save_cfg(ip=ip); m = mac_of(ip)
             if m: tvcast.save_cfg(mac=m)
@@ -1651,16 +1656,39 @@ class Win(QMainWindow):
         if now - self._down_since >= 30: self._tv_was_off = True
 
     def _on_power(self, state, leaving):
-        self._tv_power = state
+        self._tv_power = state; self.wake.power(self._tv_was_off, state, leaving)
         if leaving:
             self._tv_was_off = True
             if self._desk: bg(self._desk_off)
         elif state == "on" and self._tv_was_off:
             self._tv_was_off = False; tv = self.tv
-            if self.onpower: QTimer.singleShot(5000, lambda: self._apply_onpower(tv))   # waits for the TV to finish opening what was there before
+            if self.onpower and not self.wake.for_someone(): QTimer.singleShot(5000, lambda: self._apply_onpower(tv))   # waits for the TV to finish opening what was there before
+
+    # ================= turning on the TV by itself =================
+    def set_wake(self, **kw):
+        for k, on in kw.items(): setattr(self.wake, k, bool(on))
+        self.wkopen.setChecked(self.wake.open); self.wkuse.setChecked(self.wake.use); self._save(); self._web_changed(); self.refresh_tray(); self._play_changed()
+
+    def just_lost(self): t = getattr(self, "_lost_t", None); return bool(t and t.isActive())
+
+    def reconnect_soon(self):
+        self._auto = True; self._retry_n = 0
+        if self.state in ("err", "idle"): self._retry.start(2000)
+
+    def when_tv(self, fn):
+        """Runs fn once the TV is on, turning it on if that was allowed."""
+        if not self.wake.use or self.wake.ready(): return fn()
+        self.say_toast(tr("Turning on the TV…"))
+        def work():
+            e = self.wake.need()
+            if not e: ui(fn)
+            elif e["error"]: ui(self.say_toast, e["error"])
+        bg(work)
+
+    def cast_clicked(self, *_): self.on_cast() if self.casting() else self.when_tv(lambda: self.casting() or self.on_cast())
 
     def _apply_onpower(self, tv):
-        if tv is not self.tv or self._tv_was_off or not self.onpower: return
+        if tv is not self.tv or self._tv_was_off or not self.onpower or self.wake.for_someone(): return
         kind, _, target = self.onpower.partition(":")
         self.notify(tr("TV turned on"), tr("Switching to {name}", name=self.onpower_text().split(": ", 1)[-1]))
         if kind == "input": self.ask_tv("set_input", target)
@@ -1676,6 +1704,7 @@ class Win(QMainWindow):
         """Video output and TV input number of the HDMI cable, or None. Read again every 3 s."""
         t, p = self._port
         if time.monotonic() - t > 3: p = pcscreen.tv_port(); self._port = (time.monotonic(), p)
+        if p and not self._hdmi: self._hdmi = True; bg(lambda: tvcast.save_cfg(hdmi_pc=True))
         return p
 
     def on_pc_screen(self):
@@ -1684,7 +1713,7 @@ class Win(QMainWindow):
     def screen_state(self):
         """For the interfaces: whether the cable is connected, whether the TV shows the computer, and what comes back when switching to the media."""
         a = self._media_app
-        return {"pc": bool(self.tv_port()), "on": bool(self.tv) and self.on_pc_screen(), "back": self.app_title(a) if a and self.brand.kind(a) != "browser" else ""}
+        return {"pc": bool(self.tv_port()) or self._hdmi and self.wake.use and not self.tv, "on": bool(self.tv) and self.on_pc_screen(), "back": self.app_title(a) if a and self.brand.kind(a) != "browser" else ""}
 
     def keep_media(self):
         """Notes the app on the TV, to go back to it after the computer."""
@@ -1694,8 +1723,13 @@ class Win(QMainWindow):
     def screen_action(self, show):
         """Switches what the TV shows: "pc" is this computer over HDMI and "media" is what was there before. Blocks for 1 to 3 s, so keep it outside the interface thread."""
         if show not in ("pc", "media"): return {"ok": False, "error": tr("invalid request")}
+        woke = show == "pc" and self.wake.use and not self.wake.ready()
+        if woke and (e := self.wake.need()): return e
         tv = self.tv
         if not tv: return {"ok": False, "error": tr("Not connected to the TV")}
+        for _ in range(8 * woke):               # the output of the computer comes back a little after the TV
+            if self.tv_port() and pcscreen.enabled(self.tv_port()[0]): break
+            time.sleep(1)
         if not self._scr_lock.acquire(timeout=6): return {"ok": False, "error": tr("The TV is still switching screens")}
         try:
             if show == "media":
@@ -1765,6 +1799,7 @@ class Win(QMainWindow):
     def ask_tv(self, request, *args):
         """One of the requests of the class TV, by name. An error shows up here and on the phone."""
         if not self.tv: return self.say_toast(tr("Not connected to the TV"))
+        if request == "turn_off": self.wake.turned_off()
         def cb(_, e):
             if e: ui(self._tv_err, e)
         try: getattr(self.tv, request)(*args, cb=cb)
@@ -1909,6 +1944,15 @@ class Win(QMainWindow):
     def on_input(self, i):
         if not self._lock and 0 <= i < len(self.inputs): self.ask_tv("set_input", self.inputs[i]["id"])
 
+    def send_wol(self):
+        """The error, or empty if the signal went out."""
+        m = tvcast.load_cfg().get("mac") or mac_of(self.ip.text().strip())
+        if not m: return tr("The MAC of the TV is unknown (connect once with it turned on)")
+        try:
+            for _ in range(3): wake_on_lan(m)
+            return ""
+        except OSError: return tr("No network right now")
+
     def wol(self):
         m = tvcast.load_cfg().get("mac") or mac_of(self.ip.text().strip())
         if not m: return self.say_toast(tr("The MAC of the TV is unknown (connect once with it turned on)"))
@@ -1957,6 +2001,7 @@ class Win(QMainWindow):
     def _restore(self, d):
         try:
             self.onpower, self.onpower_label = str(d.get("onpower") or ""), str(d.get("onpower_label") or ""); self.fill_onpower()
+            self.wake.open, self.wake.use = d.get("wake_open") is True, d.get("wake_use") is True; self.wkopen.setChecked(self.wake.open); self.wkuse.setChecked(self.wake.use)
             self.pc_pref = d.get("pcctl") is True; f = d.get("pcfavs"); self.pc_favs = [i for i in f if isinstance(i, str)][:24] if isinstance(f, list) else None; self.pw_pref = d.get("pwdetect") is True; self.a11y_mine = d.get("a11y_mine") is True; self.files_pref = d.get("files") is True; self.term_pref = d.get("term") is True
             d = migrate_source(d)
             if d.get("encv") != 2: d = {**d, "enc": 1}   # the GPU became the default
@@ -1984,7 +2029,7 @@ class Win(QMainWindow):
     def _save(self):
         # Mirroring asked by the phone changes these controls for a while. What the user chose is what gets saved.
         mon, custom, transp, audio, enc = getattr(self, "_mirror_prev", None) or (self.mon.currentIndex(), self.custom.currentText(), self.transp.currentIndex(), self.audio.isChecked(), self.encsel.currentIndex())
-        tvcast.save_cfg(gui={"srcv": 2, "encv": 2, "pcctl": self.pc_pref, "pcfavs": self.pc_favs, "pwdetect": self.pw_pref, "a11y_mine": self.a11y_mine, "files": self.files_pref, "term": self.term_pref, "onpower": self.onpower, "onpower_label": self.onpower_label, "mon": mon, "custom": custom, "preset": self.preset.currentIndex(),
+        tvcast.save_cfg(gui={"srcv": 2, "encv": 2, "pcctl": self.pc_pref, "pcfavs": self.pc_favs, "pwdetect": self.pw_pref, "a11y_mine": self.a11y_mine, "files": self.files_pref, "term": self.term_pref, "onpower": self.onpower, "onpower_label": self.onpower_label, "wake_open": self.wake.open, "wake_use": self.wake.use, "mon": mon, "custom": custom, "preset": self.preset.currentIndex(),
                              "width": self.width.currentIndex(), "kbps": self.kbps.value(), "fps": self.fps.value(),
                              "audio": audio, "transp": transp, "enc": enc,
                              "split": self.split.isChecked(), "abr": self.abr.isChecked(), "autostart": self.autostart.isChecked(),
