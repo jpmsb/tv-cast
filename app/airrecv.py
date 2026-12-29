@@ -149,4 +149,4 @@ class AirReceiver:
             except subprocess.TimeoutExpired:
                 try: os.killpg(p.pid, signal.SIGKILL)
                 except OSError: pass
-        self._set(running=False, clients=0, device="", model="")
+        self._set(running=False, clients=0, device="", model="", error="")
