@@ -48,9 +48,9 @@ class ReceiverTest(unittest.TestCase):
         self.r.stop(wait=True); n = len(told); self.r.stop(wait=True); self.assertEqual(len(told), n + 1)
 
     def test_device_and_model_are_read_from_the_lines_of_uxplay(self):
-        self.cmd = ["sh", "-c", "echo 'connection request from iPhone de Ana (iPhone15,2) with deviceID = AA'; echo 'Open connections: 1'; exec sleep 30"]
+        self.cmd = ["sh", "-c", "echo 'connection request from Living room iPhone (iPhone15,2) with deviceID = AA'; echo 'Open connections: 1'; exec sleep 30"]
         self.r.restart({}, wait=True)
-        self.assertTrue(self.until(lambda: (self.r.state()["device"], self.r.state()["model"], self.r.state()["clients"]) == ("iPhone de Ana", "iPhone15,2", 1)))
+        self.assertTrue(self.until(lambda: (self.r.state()["device"], self.r.state()["model"], self.r.state()["clients"]) == ("Living room iPhone", "iPhone15,2", 1)))
 
     def test_turning_off_drops_the_error_of_the_connection_that_closed(self):
         self.cmd = ["sh", "-c", "echo '*** ERROR lost connection with client'; exec sleep 30"]
@@ -64,9 +64,9 @@ class CommandTest(unittest.TestCase):
 
     def test_every_receiver_option_reaches_uxplay(self):
         with mock.patch.object(airrecv, "free", return_value=True):
-            cmd = airrecv.build_cmd("uxplay", {"name": "Sala (TV)", "pin": "1234", "fs": True, "audio": "bluez.1", "video": False,
+            cmd = airrecv.build_cmd("uxplay", {"name": "Living room (TV)", "pin": "1234", "fs": True, "audio": "bluez.1", "video": False,
                                                "reg": True, "nohold": True, "taper": True, "fps": 60})
-        for part in (["-n", "Sala (TV)"], ["-pin", "1234"], ["-fs"], ["-as", "pulsesink device=bluez.1"], ["-vs", "0"],
+        for part in (["-n", "Living room (TV)"], ["-pin", "1234"], ["-fs"], ["-as", "pulsesink device=bluez.1"], ["-vs", "0"],
                      ["-reg", str(airrecv.REGISTER)], ["-nohold"], ["-taper"], ["-fps", "60"]):
             self.assertIn(part, [cmd[i:i + len(part)] for i in range(len(cmd))], part)
 
