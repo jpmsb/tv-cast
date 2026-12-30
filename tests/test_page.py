@@ -492,6 +492,13 @@ class TvPageTest(PageTest):
     def test_clock_leaves_when_the_tv_does_not_tell_that_it_plays(self):
         self.js("v.onplaying=null;0"); self.page.send("seek", 60); self.until("v.currentTime>=60"); self.clock_leaves()
 
+    def test_current_time_fits_in_the_top_black_bar(self):
+        self.cdp("Emulation.setDeviceMetricsOverride", width=1920, height=1080, deviceScaleFactor=1, mobile=False); self.page.send("pause"); self.until("hold&&v.paused&&nt.textContent")
+        size = "Object.defineProperty(v,'videoWidth',{value:1920,configurable:true});Object.defineProperty(v,'videoHeight',{value:%d,configurable:true});lay();const r=nw.getBoundingClientRect();return[r.top,r.bottom,r.height]"
+        for height, bar in ((804, 138), (872, 104)):
+            top, bottom, tall = self.js("(()=>{" + size % height + "})()"); self.assertGreater(top, 0); self.assertLess(bottom, bar); self.assertGreater(tall, bar * .7); self.assertAlmostEqual(top, bar - bottom, delta=1)
+        for height in (960, 1080): self.assertGreater(self.js("(()=>{" + size % height + "})()")[0], 30)
+
     def test_clock_stays_while_paused(self):
         self.page.send("pause"); self.until("hold&&v.paused"); time.sleep(6); self.assertTrue(self.js(self.ON)); self.page.send("play"); self.until("!hold"); self.clock_leaves()
 
