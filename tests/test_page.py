@@ -128,6 +128,13 @@ class PageTest(WebCase):
         self.assertEqual(self.js("[{do:'launch'},{do:'cast',on:true},{do:'cast',on:false},{do:'screen',show:'pc'},{do:'screen',show:'media'},{do:'files',cmd:'play'},{do:'files',cmd:'ls'},{do:'key'}].map(wkNeeds)"), [True, True, False, True, False, True, False, False])
         self.js("act({do:'launch',id:'x'})"); self.assertIn("Turning on the TV", self.js("$('#toast').textContent"))
 
+    def test_turning_on_the_tv_shows_until_it_ends(self):
+        see = "[$('#offhd').textContent,!$('#off-bar').classList.contains('hide'),!$('#off-wol').classList.contains('hide'),$('#off-wol').textContent,$('#status').textContent]"; st = "apply({...S,state:'%s',status:'Off',wake:{open:false,use:false,now:'%s'}})"; going = ["Turning on the TV…", True, False, "Turn on the TV", "Turning on the TV…"]
+        self.js(st % ("err", "")); self.assertEqual(self.js(see), ["The TV is not connected", False, True, "Turn on the TV", "Off"]); self.js("$('#off-wol').click()"); self.assertEqual(self.js(see), going); self.js(st % ("err", "on")); time.sleep(1.8); self.assertEqual(self.js(see), going)
+        self.assertEqual([c["what"] for c in self.core.calls if c.get("do") == "power"], ["wol"]); self.js(st % ("err", "failed")); self.assertEqual(self.js(see), ["The TV did not turn on", False, True, "Try again", "Off"])
+        self.js(st % ("err", "on")); self.js(st % ("ok", "")); self.assertEqual(self.js("[$('#offcard').classList.contains('hide'),$('#toast').textContent]"), [True, "The TV is on"])
+        self.core.reply = {"ok": False, "error": "No network right now"}; self.js(st % ("err", "")); self.js("$('#off-wol').click()"); self.until("$('#toast').textContent==='No network right now'"); self.assertEqual(self.js(see)[:3], ["The TV is not connected", False, True])
+
     def test_airplay_shows_up_as_an_app(self):
         self.core.app_action = lambda d: {"ok": True, "app": "airplay", "play": "paused"}; self.js("apply({...S,apps:[],fg:{id:'airplay',title:'AirPlay',kind:'airplay'}})"); self.until("AP.play==='paused'")
         self.assertEqual(self.js("[$('#tvrow').classList.contains('hide'),$('#tvrow-t').textContent,$('#tvrow-s').textContent,$('#tvrow-b').textContent]"), [False, "AirPlay", "Paused on the TV", "Exit"])
