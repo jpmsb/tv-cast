@@ -114,6 +114,9 @@ def page():
     return s.replace('<html lang="en">', f'<html lang="{i18n.LANG}">', 1).replace("<!--i18n-->", "<script>window.I18N=" + json.dumps(t, ensure_ascii=False).replace("<", "\\u003c") + "</script>", 1).encode("utf-8")
 
 
+TLS_PORT = 8790        # first of the ten ports tried for HTTPS
+
+
 class WebUI:
     """core needs call_ui, which runs a function in the interface thread, snapshot, action and icon_path."""
 
@@ -129,10 +132,10 @@ class WebUI:
         else: raise OSError(tr("no free port for the web interface"))
         self.stopped = False
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        if self.tls:  # HTTPS port, 8790 to 8799. HTTP works without it
+        if self.tls:  # HTTP works without it
             try:
                 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.minimum_version = ssl.TLSVersion.TLSv1_2; ctx.load_cert_chain(*self.tls); self.ctx = ctx
-                for p in range(8790, 8800):
+                for p in range(TLS_PORT, TLS_PORT + 10):
                     try: sh = _Server(("0.0.0.0", p), self._handler())
                     except OSError: continue
                     # The handshake runs in the thread of each connection, with a timeout, and not in the loop that accepts them.
