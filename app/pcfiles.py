@@ -284,6 +284,9 @@ class Files:
             self.tickets[t] = [r, now]
         return t
 
+    def drop_tickets(self):
+        with self.lock: self.tickets = {}
+
     def redeem(self, t):
         """Path of the ticket, checked again at reading time. None if it expired."""
         with self.lock:
