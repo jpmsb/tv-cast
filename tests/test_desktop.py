@@ -1,17 +1,18 @@
 """Desktop window parts, without a screen and without touching the settings."""
-import os, subprocess, sys, tempfile, threading, time, unittest
+import http.client, os, ssl, subprocess, sys, tempfile, threading, time, unittest
 from pathlib import Path
 from unittest import mock
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"; os.environ["TVCAST_LANG"] = "en"
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "app"))
+sys.path[:0] = [str(ROOT / "app"), str(ROOT / "tests")]
 from PyQt6.QtCore import QObject, QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QLineEdit, QVBoxLayout
-import entries, tvcast_qt as qt
+import entries, pcfiles, tvcast_qt as qt
 from phone import Phone
+from webcase import STATE, WebCase
 
 app = QApplication.instance() or QApplication([])
 
@@ -180,6 +181,38 @@ class WakeTest(unittest.TestCase):
         with mock.patch.object(qt.tvcast, "load_cfg", return_value={"mac": "00:11:22:33:44:55"}), mock.patch.object(qt, "wake_on_lan", side_effect=OSError(101, "unreachable")) as wake:
             r = action({"do": "power", "what": "wol"}); self.assertEqual(r, {"ok": False, "error": "No network right now"}); w.say_toast.assert_called_once_with("No network right now"); w.reconnect_soon.assert_called_once_with(); self.assertEqual(w.wake.stage(), "")
             wake.side_effect = None; self.assertEqual(action({"do": "power", "what": "wol"}), {"ok": True}); self.assertEqual(w.wake.stage(), "on")
+
+
+class NewCodeTest(WebCase):
+    """The button that takes the access of every phone, with the real server."""
+    def setUp(self):
+        super().setUp(); self.cfg = {"web_token": self.TOKEN, "pc_key": "p" * 24}; w = self.w = mock.Mock(web=self.web, _cert_ips=[], pc_pref=True, files_pref=True, term_pref=False, https_pref=True); w._net_ips = w._cert_names = lambda: []
+        w.phone = p = Phone(w); p.files = pcfiles.Files(home=str(self.tmp), cache=str(self.tmp / "th"), mounts="/dev/null"); p.pc_key = "p" * 24; p.snapshot = lambda: STATE; p.call_ui = lambda f: f(); self.web.core = p; w._open_web = lambda *a: qt.Win._open_web(w, *a); w.new_code = lambda: qt.Win.new_code(w); w.pc_status = lambda: ""; w.web_link = lambda: qt.Win.web_link(w); w.my_ip = lambda: "127.0.0.1"
+        for k, v in (("load_cfg", lambda: self.cfg), ("save_cfg", lambda **k: self.cfg.update(k))): q = mock.patch.object(qt.tvcast, k, v); q.start(); self.addCleanup(q.stop)
+        self.addCleanup(lambda: w.web and w.web.stop())
+
+    def ask(self, path, key="", cookie=""):
+        c = http.client.HTTPSConnection("127.0.0.1", self.w.web.sport, timeout=5, context=ssl._create_unverified_context()); self.addCleanup(c.close); c.request("GET", path, headers={k: v for k, v in (("Authorization", key and "Bearer " + key), ("Cookie", cookie)) if v}); return c.getresponse()
+
+    def test_old_phones_leave_and_the_new_code_works(self):
+        f = self.tmp / "a.txt"; f.write_text("x"); p = self.w.phone; t = "/api/files/get/" + "a" * 24 + "/a.txt"; p.files.tickets["a" * 24] = [str(f), time.time()]; self.assertEqual(self.ask(t).status, 200); old, gate = self.ask("/api/events", self.TOKEN), p.gate; self.assertEqual(old.status, 200)
+        ports = (self.web.port, self.web.sport); self.assertTrue(self.w.new_code()); new = self.cfg["web_token"]; self.assertNotEqual(new, self.TOKEN); self.assertNotEqual(self.cfg["pc_key"], "p" * 24); self.assertEqual(p.pc_key, self.cfg["pc_key"]); self.assertEqual((self.w.web.port, self.w.web.sport), ports)
+        old.read(); self.assertTrue(old.isclosed()); self.assertEqual(self.ask("/api/state", self.TOKEN).status, 401); self.assertEqual(self.ask(t).status, 404); self.assertIsNot(p.gate, gate); r = self.ask("/?t=" + self.TOKEN); self.assertEqual(r.status, 401); self.assertIn(b"open <b>Phone</b>", r.read())
+        self.assertEqual(self.ask("/api/state", new).status, 200); r = self.ask(f"/?t={new}&pk={p.pc_key}"); jar = "; ".join(v.split(";")[0] for k, v in r.getheaders() if k == "Set-Cookie"); self.assertEqual(r.status, 200)
+        r = self.ask(f"/manifest.webmanifest?t={self.TOKEN}&pk={'p' * 24}", cookie=jar); self.assertEqual(r.status, 200); self.assertIn(p.pc_key.encode(), r.read(), "an installed app keeps the old address and has the new cookies")
+
+    def test_nothing_changes_when_it_is_not_confirmed_or_not_saved(self):
+        before = dict(self.cfg); w = qt.QWidget(); w.__dict__.update({k: getattr(self.w, k) for k in ("web", "pc_pref", "files_pref", "term_pref", "https_pref", "web_link", "pc_status", "new_code", "on_web", "set_pc_control", "set_term", "set_files", "copy_web_link")})
+        d = qt.PhoneDialog(w); d.renew.click(); self.assertEqual(d.ask.defaultButton().text(), "Cancel"); d.ask.reject(); QTest.qWait(1); self.assertEqual(self.cfg, before); self.assertIs(self.w.web, self.web); self.assertFalse(d.fresh)
+        d.show(); d.fresh = True; d.refresh(); QTest.qWait(20); a, b, c = (x.geometry() for x in (d.qr, d.host, d.hint)); self.assertFalse(a.intersects(b) or b.intersects(c), "a text covers the code"); d.close()
+        with mock.patch.object(qt.tvcast, "save_cfg", side_effect=OSError("disk full")): self.assertFalse(self.w.new_code())
+        self.assertEqual(self.ask("/api/state", self.TOKEN).status, 200); self.w.say_toast.assert_called_once_with("disk full")
+
+
+class SearchTest(unittest.TestCase):
+    def test_the_phone_stops_the_search_and_leaves_the_tv(self):
+        for state, times in (("busy", 1), ("ok", 1), ("idle", 0)):
+            w = mock.Mock(state=state); Phone(w).action({"do": "disconnect"}); self.assertEqual(w.on_connect.call_count, times, state)
 
 
 class LanguageTest(unittest.TestCase):
