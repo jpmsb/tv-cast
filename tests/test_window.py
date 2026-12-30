@@ -41,6 +41,9 @@ z["quiet"] = [p.action({"do": "wake"})["sent"], len(wol)]; z["use"] = [ask({"do"
 z["awake"] = p.action({"do": "wake"})["sent"]; sleep(700); wk.asked = -1e9; z["open"] = [p.action({"do": "wake"})["sent"], len(wol)]; t = 0
 while not w.tv and t < 60: QTest.qWait(100); t += 1
 QTest.qWait(5500); z["chosen"] = [l for l in log if "switchInput" in l[0]]; w.onpower = ""
+sleep(); shown = lambda: [p.snapshot()["wake"]["now"], w.status.text(), w.busybar.isVisibleTo(w)]; z["button"] = [p.action({"do": "power", "what": "wol"}), shown()]; t = 0
+while (not w.tv or wk.going) and t < 60: QTest.qWait(100); t += 1
+z["button"].append(shown())
 i = qt.TvInfoDialog(w); i.show(); QTest.qWait(200); out["info"] = i.txt.text(); w.disconnect(); out["off"] = p.action({"do": "key", "name": "UP"}); w._shutdown(); print("@@" + json.dumps(out))
 """
 # what the phone asks, and the requests that reach the TV or the error
@@ -65,9 +68,9 @@ class WindowTest(unittest.TestCase):
         for (ask, want), (reply, sent) in zip(CASES, r["do"]):
             with self.subTest(ask): self.assertEqual((reply, sent), ({"ok": False, "error": want}, []) if isinstance(want, str) else ({"ok": True}, want))
         self.assertEqual(r["app"], [{"ok": True, "app": "netflix", "play": "paused", "air": ""}] * 2 + [1]); self.assertTrue(r["mouse"][0]["ok"]); self.assertFalse(r["mouse"][1]["ok"]); self.assertEqual([m[0] for m in r["moved"]], ["mouse", "mouse"]); self.assertIn("Netflix", r["info"]); self.assertEqual(r["off"]["error"], "Not connected to the TV")
-        z = r["wake"]; self.assertEqual(z["denied"], [{"ok": False, "error": "Not connected to the TV"}, {"ok": True, "sent": False}, 0]); self.assertEqual(z["set"], [{"ok": False, "error": "invalid request"}, {"ok": True}, {"open": True, "use": True}, True])
+        z = r["wake"]; self.assertEqual(z["denied"], [{"ok": False, "error": "Not connected to the TV"}, {"ok": True, "sent": False}, 0]); self.assertEqual(z["set"], [{"ok": False, "error": "invalid request"}, {"ok": True}, {"open": True, "use": True, "now": ""}, True])
         self.assertEqual(z["quiet"], [False, 0]); self.assertEqual(z["use"], [{"ok": True}, True, [["system.launcher/launch", {"id": "netflix"}]]]); self.assertEqual(z["kept"], [], "the choice for when the TV turns on took the place of the app")
-        self.assertFalse(z["awake"]); self.assertEqual(z["open"], [True, 3]); self.assertEqual(z["chosen"], [["tv/switchInput", {"inputId": "HDMI_1"}]])
+        self.assertEqual(z["button"], [{"ok": True}, ["on", "Turning on the TV…", True], ["", "Connected", False]]); self.assertFalse(z["awake"]); self.assertEqual(z["open"], [True, 3]); self.assertEqual(z["chosen"], [["tv/switchInput", {"inputId": "HDMI_1"}]])
 
 
 if __name__ == "__main__": unittest.main()
