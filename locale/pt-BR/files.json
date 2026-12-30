@@ -1,6 +1,5 @@
 {
  "A folder cannot go inside itself": "Uma pasta não pode ir para dentro dela mesma",
- "Access denied. Open the full link shown in the app on the computer (the <b>Copy the phone link</b> button).": "Acesso negado. Abra o link completo mostrado no app do computador (botão <b>Copiar link do celular</b>).",
  "Allow the control in the KDE dialog, on the computer": "Autorize o controle no diálogo do KDE, no computador",
  "Another request is waiting for an answer on the computer": "Há outro pedido esperando resposta no computador",
  "Canceled": "Cancelado",
@@ -17,6 +16,7 @@
  "File too big for this disk": "Arquivo grande demais para este disco",
  "Hidden items are not available on the phone": "Itens ocultos não ficam disponíveis no celular",
  "Home folder": "Pasta pessoal",
+ "If you came from an icon on the iPhone home screen, delete the icon and add it again after reading the code.": "Se você veio de um ícone na tela de início do iPhone, apague o ícone e adicione de novo depois de ler o código.",
  "Invalid address": "Endereço inválido",
  "Invalid path": "Caminho inválido",
  "Invalid request": "Pedido inválido",
@@ -33,6 +33,7 @@
  "Programs cannot be opened from the phone": "Programas não podem ser abertos pelo celular",
  "Request refused on the computer. Wait a few seconds": "Pedido recusado no computador. Aguarde alguns segundos",
  "Some items came from another disk. Restore those from the Trash of the computer.": "Há itens que vieram de outro disco. Restaure esses pela Lixeira do computador.",
+ "This address does not open TV Cast. On the computer, open <b>Phone</b> and read the code with the camera of the phone.": "Este endereço não abre o TV Cast. No computador, abra <b>Celular</b> e leia o código com a câmera do celular.",
  "TV Cast (local network)": "TV Cast (rede local)",
  "That program is no longer on the computer": "Esse programa não está mais no computador",
  "That window is no longer open": "Essa janela não está mais aberta",
