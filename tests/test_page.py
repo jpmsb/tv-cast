@@ -128,6 +128,13 @@ class PageTest(WebCase):
         self.assertEqual(self.js("[{do:'launch'},{do:'cast',on:true},{do:'cast',on:false},{do:'screen',show:'pc'},{do:'screen',show:'media'},{do:'files',cmd:'play'},{do:'files',cmd:'ls'},{do:'key'}].map(wkNeeds)"), [True, True, False, True, False, True, False, False])
         self.js("act({do:'launch',id:'x'})"); self.assertIn("Turning on the TV", self.js("$('#toast').textContent"))
 
+    def test_a_tv_off_but_still_connected_offers_only_to_turn_on(self):
+        shown = "['on','off','dark','light','conn'].filter(k=>!$('#pw-'+k).classList.contains('hide')).join()+'|'+['wol','conn'].filter(k=>!$('#off-'+k).classList.contains('hide')).join()"; at = lambda **k: self.js("apply({...S,...%s})" % json.dumps(k))
+        at(state="ok"); self.js("$('#h-pw').click();pwS='Active';pwDraw()"); self.assertEqual(self.js(shown).split("|")[0], "off,dark,conn")
+        at(state="off", status="The TV is off"); self.assertEqual(self.js(shown), "on,conn|wol"); self.assertEqual(self.js("[$('#offhd').textContent,$('#status').textContent,$('#dot').className.trim(),$('#h-vu').classList.contains('hide'),$('#offcard').classList.contains('hide')]"), ["The TV is off", "The TV is off", "dot", True, False])
+        self.js("PL={active:true,held:true,state:'PAUSED',title:'Film',pos:1,dur:9};nowBar()"); self.assertFalse(self.js("$('#now').classList.contains('hide')"), "a video on hold can still be stopped"); self.js("PL=null;nowBar()"); self.js("$('#pw-conn').click()"); time.sleep(.3); self.assertEqual(self.core.calls[-1]["do"], "disconnect")
+        self.js("document.querySelector('nav [data-tab=files]').click()"); self.assertTrue(self.js("$('#offcard').classList.contains('hide')")); self.js("document.querySelector('nav [data-tab=ctl]').click()"); at(state="ok"); self.assertTrue(self.js("$('#offcard').classList.contains('hide')&&$('#pw-on').disabled===false"))
+
     def test_turning_on_the_tv_shows_until_it_ends(self):
         see = "[$('#offhd').textContent,!$('#off-bar').classList.contains('hide'),!$('#off-wol').classList.contains('hide'),$('#off-wol').textContent,$('#status').textContent]"; st = "apply({...S,state:'%s',status:'Off',wake:{open:false,use:false,now:'%s'}})"; going = ["Turning on the TV…", True, False, "Turn on the TV", "Turning on the TV…"]
         self.js(st % ("err", "")); self.assertEqual(self.js(see), ["The TV is not connected", False, True, "Turn on the TV", "Off"]); self.js("$('#off-wol').click()"); self.assertEqual(self.js(see), going); self.js(st % ("err", "on")); time.sleep(1.8); self.assertEqual(self.js(see), going)
