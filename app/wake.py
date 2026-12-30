@@ -45,6 +45,10 @@ class Waker:
         p = self.win._tv_power
         return bool(self.win.tv) and not self.leaving and p != "off" and (p is not None or time.monotonic() - self.tv_at > 6)
 
+    def standby(self) -> bool:
+        """Whether the TV is off, or turning off, and still connected."""
+        return bool(self.win.tv) and (self.leaving or self.win._tv_power == "off")
+
     def ready(self) -> bool: return self.on() and time.monotonic() - self.on_at >= SETTLE
 
     def _start(self) -> str:
