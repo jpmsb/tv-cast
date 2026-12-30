@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CODE = r"""
 import json, sys
 import tvcast_qt as qt
+from unittest import mock; qt.mock = mock
 from PyQt6.QtTest import QTest
 log = []; qt.webui.TLS_PORT = 18890; qt.pcscreen.tv_port = lambda: None          # not the cable of this computer
 ANSWERS = {"com.webos.applicationManager/getForegroundAppInfo": {"appId": "netflix"}, "com.webos.service.tvpower/power/getPowerState": {"state": "Active"},
@@ -44,6 +45,15 @@ QTest.qWait(5500); z["chosen"] = [l for l in log if "switchInput" in l[0]]; w.on
 sleep(); shown = lambda: [p.snapshot()["wake"]["now"], w.status.text(), w.busybar.isVisibleTo(w)]; z["button"] = [p.action({"do": "power", "what": "wol"}), shown()]; t = 0
 while (not w.tv or wk.going) and t < 60: QTest.qWait(100); t += 1
 z["button"].append(shown())
+z["standby"] = []; tray = lambda: [w._tm[k].isEnabled() for k in ("wol", "off")] if w._tm else None; w.tray = w.tray or qt.mock.Mock(); w.tmenu = getattr(w, "tmenu", None) or qt.QMenu(); w.refresh_tray()
+for a in (("on", True), ("off", True)): w._on_power(*a); z["standby"].append([p.snapshot()["state"], w.status.text(), w.ctl_stat.text(), tray()])
+z["screen"] = []; w._hdmi = w.wake.use = True; w.on_pc_screen = lambda: True; w._on_power("on", False); z["hold"] = h = []; w.player.reset = lambda *a: h.append("limit"); w.player.tv_back = lambda: h.append("back")
+for a in ("off", "off", "on"): w._on_power(a, a == "off"); s = w.screen_state(); z["screen"].append([s["pc"], s["on"]])
+del w.on_pc_screen, w.player.reset, w.player.tv_back
+w._on_power("off", True); w._lost(w.tv); w._lost_t.stop(); w._retry.stop(); w.state = "err"; w.start_connect(True); t = 0
+while not w.tv and t < 60: QTest.qWait(100); t += 1
+QTest.qWait(200); z["back"] = [p.snapshot()["state"], qt.COLORS["ok"] in w.dot.styleSheet(), tray()]; w._on_power("off", True)
+z["again"] = [p.action({"do": "power", "what": "wol"}), shown()]; w._on_power("on", False); QTest.qWait(1200); z["again"] += [p.snapshot()["state"], shown(), tray()]
 i = qt.TvInfoDialog(w); i.show(); QTest.qWait(200); out["info"] = i.txt.text(); w.disconnect(); out["off"] = p.action({"do": "key", "name": "UP"}); w._shutdown(); print("@@" + json.dumps(out))
 """
 # what the phone asks, and the requests that reach the TV or the error
@@ -70,6 +80,8 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(r["app"], [{"ok": True, "app": "netflix", "play": "paused", "air": ""}] * 2 + [1]); self.assertTrue(r["mouse"][0]["ok"]); self.assertFalse(r["mouse"][1]["ok"]); self.assertEqual([m[0] for m in r["moved"]], ["mouse", "mouse"]); self.assertIn("Netflix", r["info"]); self.assertEqual(r["off"]["error"], "Not connected to the TV")
         z = r["wake"]; self.assertEqual(z["denied"], [{"ok": False, "error": "Not connected to the TV"}, {"ok": True, "sent": False}, 0]); self.assertEqual(z["set"], [{"ok": False, "error": "invalid request"}, {"ok": True}, {"open": True, "use": True, "now": ""}, True])
         self.assertEqual(z["quiet"], [False, 0]); self.assertEqual(z["use"], [{"ok": True}, True, [["system.launcher/launch", {"id": "netflix"}]]]); self.assertEqual(z["kept"], [], "the choice for when the TV turns on took the place of the app")
+        self.assertEqual(z["standby"], [["off", "The TV is off", "The TV is off", [True, False]]] * 2, "off and still connected"); self.assertEqual(z["again"], [{"ok": True}, ["on", "Turning on the TV…", True], "ok", ["", "Connected", False], [False, True]])
+        self.assertEqual(z["screen"], [[True, False], [True, False], [False, True]]); self.assertEqual(z["hold"], ["limit", "back"], "repeated notices restart the limit"); self.assertEqual(z["back"], ["ok", True, [False, True]], "the state of the last connection stayed")
         self.assertEqual(z["button"], [{"ok": True}, ["on", "Turning on the TV…", True], ["", "Connected", False]]); self.assertFalse(z["awake"]); self.assertEqual(z["open"], [True, 3]); self.assertEqual(z["chosen"], [["tv/switchInput", {"inputId": "HDMI_1"}]])
 
 
