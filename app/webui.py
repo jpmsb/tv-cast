@@ -229,7 +229,8 @@ class WebUI:
                     if api: self._json({"ok": False, "error": tr("invalid key: open the app link again"), "code": "bad_key"}, 401); return False
                     self._send(401, "<meta charset=utf-8><meta name=viewport content='width=device-width'><body style='font:16px sans-serif;padding:2em'>"
                                     "<meta name=color-scheme content='light dark'><h2>TV Cast</h2><p>"
-                                    + tr("Access denied. Open the full link shown in the app on the computer (the <b>Copy the phone link</b> button).") + "</p>", "text/html; charset=utf-8")
+                                    + tr("This address does not open TV Cast. On the computer, open <b>Phone</b> and read the code with the camera of the phone.") + "</p><p>"
+                                    + tr("If you came from an icon on the iPhone home screen, delete the icon and add it again after reading the code.") + "</p>", "text/html; charset=utf-8")
                     return False
                 return True
 
