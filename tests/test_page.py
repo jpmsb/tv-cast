@@ -443,6 +443,34 @@ class DownTest(PageTest):
         if d := os.environ.get("SHOTS"): Path(d, n + ".png").write_bytes(base64.b64decode(self.cdp("Page.captureScreenshot")["data"]))
 
 
+class LookTest(PageTest):
+    """The look each phone chooses: Liquid Glass or classic, and the colors."""
+    for _n in [n for n in dir(PageTest) if n.startswith("test_")]: locals()[_n] = None
+    CLS = "['lg','lite'].filter(c=>document.documentElement.classList.contains(c)).join()"
+
+    def reload(self): self.js("window.old=1"); self.cdp("Page.reload"); self.until("!window.old&&document.readyState==='complete'&&window.__s==='ready'&&!!S&&S.state==='ok'")
+
+    def test_glass_is_the_start_and_the_phone_keeps_its_choice(self):
+        self.assertEqual(self.js(self.CLS), "lg"); before = self.js("$('#h-net b').textContent&&getComputedStyle(document.documentElement).getPropertyValue('--ac')")
+        self.js("document.querySelector('[data-sheet=sh-look]').click();$('#lk-style [data-v=classic]').click();$('#lk-hue [data-v=\"268\"]').click();0")
+        self.assertEqual(self.js(f"[{self.CLS},$('#lk-hn').textContent,$('#lk-lr').classList.contains('hide')]"), ["", "Purple", True])
+        self.reload(); self.assertEqual(self.js(self.CLS), ""); self.assertNotEqual(self.js("getComputedStyle(document.documentElement).getPropertyValue('--ac')"), before)
+        self.js("document.querySelector('[data-sheet=sh-look]').click();$('#lk-def').click();0"); self.assertEqual(self.js(f"[{self.CLS},$('#lk-hn').textContent,$('#lk-def').classList.contains('hide')]"), ["lg", "Same as the computer", True])
+        self.assertEqual(self.js("getComputedStyle(document.documentElement).getPropertyValue('--ac')"), before)
+
+    def test_less_transparency_takes_the_blur_away(self):
+        blur = "getComputedStyle(document.querySelector('nav')).backdropFilter"; self.assertIn("blur", self.js(blur))
+        self.js("document.querySelector('[data-sheet=sh-look]').click();$('#lk-lite').click();0"); self.assertEqual(self.js(blur), "none"); self.reload(); self.assertEqual(self.js(f"[{self.CLS},{blur}]"), ["lg,lite", "none"])
+
+    def test_no_color_makes_the_text_hard_to_read(self):
+        worst = self.js("""(()=>{const low={},put=(k,v)=>low[k]=Math.min(low[k]||99,v),hex=s=>{const p=s.match(/[\\d.]+/g).map(Number);return["#"+p.slice(0,3).map(x=>x.toString(16).padStart(2,"0")).join(""),p[3]]};
+          for(const dark of[true,false])for(const lg of[true,false])for(const ac of["#3daee9","#a974ea","#000000","#ffffff"])for(let h=22;h<=330;h+=11)for(const bg of["","none","205","180","145","26","325","268"]){
+           const o=themeOf({auto:false,dark,ac,veil:dark?"#121420":"#f6f8fc"},String(h),bg,lg),v=o.v,fg=v["--fg"];put("button",cCt(v["--ach"],o.ac));
+           for(const [b,g] of[["--bg1","--glow1"],["--bg2","--glow2"]]){const u=cMix(v[b],...hex(v[g]));for(const x of[v[b],u]){put("text",cCt(fg,x));put("soft",cCt(cMix(x,fg,.7),x));put("color",cCt(v["--act"],x));put("fill",cCt(o.ac,x))}}}
+          return low})()""")
+        self.assertGreater(worst.pop("fill"), 2.95); self.assertEqual({k: v for k, v in worst.items() if v < 4.5}, {})
+
+
 class ElementumTest(PageTest):
     for _n in [n for n in dir(PageTest) if n.startswith("test_")]: locals()[_n] = None
 
