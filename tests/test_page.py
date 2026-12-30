@@ -555,15 +555,34 @@ class LookTest(PageTest):
         self.js("document.querySelector('[data-sheet=sh-look]').click();$('#lk-def').click();0"); self.assertEqual(self.js(f"[{self.CLS},$('#lk-hn').textContent,$('#lk-def').classList.contains('hide')]"), ["lg", "Same as the computer", True])
         self.assertEqual(self.js("getComputedStyle(document.documentElement).getPropertyValue('--ac')"), before)
 
+    def test_the_background_starts_neutral_and_the_classic_look_keeps_its_own(self):
+        bg = "getComputedStyle(document.documentElement).getPropertyValue('--bg1').trim()+' '+$('#lk-bn').textContent"; pick = lambda v: self.js(f"$('#lk-bg [data-v=\"{v}\"]').click();0"); style = lambda v: self.js(f"$('#lk-style [data-v={v}]').click();0")
+        self.js("applyTheme({auto:false,dark:true,ac:'#3daee9',veil:'#121420'});document.querySelector('[data-sheet=sh-look]').click();0"); self.assertEqual(self.js(bg), "#000000 Neutral"); style("classic"); self.assertEqual(self.js(bg), "#121420 Match the color")
+        style("glass"); pick("match"); self.assertEqual(self.js(bg), "#121420 Match the color"); pick("none"); self.assertEqual(self.js(f"[{bg},$('#lk-def').classList.contains('hide')]"), ["#000000 Neutral", True])
+
+    def test_a_low_sheet_does_not_cut_the_power_actions(self):
+        self.cdp("Emulation.setDeviceMetricsOverride", width=844, height=390, deviceScaleFactor=1, mobile=True); self.js("sheetOpen('#pw-sheet')"); self.assertEqual(self.js("[...document.querySelectorAll('.pwg')].filter(e=>e.scrollHeight>e.clientHeight+1).length"), 0)
+
+    def test_the_strip_of_the_title_shows_up_only_over_content(self):
+        strip = "getComputedStyle(document.querySelector('.hero'),'::before').opacity"; self.js("$('#h-set').click()"); self.assertEqual(self.js(strip), "0"); self.js("scrollTo(0,200)"); self.until(strip + "==='1'"); self.js("scrollTo(0,0)"); self.until(strip + "==='0'")
+
+    def test_a_pressed_control_keeps_its_text(self):
+        self.cdp("DOM.enable"); self.cdp("CSS.enable"); root = self.cdp("DOM.getDocument")["root"]["nodeId"]; self.js("$('#h-set').click()")
+        for sel, keep in ((".li[data-sheet=sh-look]", True), ("#set-bk", True), ("#go", False)):
+            node = self.cdp("DOM.querySelector", nodeId=root, selector=sel)["nodeId"]; look = f"getComputedStyle(document.querySelector('{sel}')).color"; before = self.js(look); self.cdp("CSS.forcePseudoState", nodeId=node, forcedPseudoClasses=["active"])
+            self.assertEqual(self.js(look), before); self.assertEqual(self.js(f"getComputedStyle(document.querySelector('{sel}')).backgroundColor!=='rgb('+cRgb(getComputedStyle(document.documentElement).getPropertyValue('--ac').trim()).join(', ')+')'"), keep); self.cdp("CSS.forcePseudoState", nodeId=node, forcedPseudoClasses=[])
+
     def test_less_transparency_takes_the_blur_away(self):
         blur = "getComputedStyle(document.querySelector('nav')).backdropFilter"; self.assertIn("blur", self.js(blur))
         self.js("document.querySelector('[data-sheet=sh-look]').click();$('#lk-lite').click();0"); self.assertEqual(self.js(blur), "none"); self.reload(); self.assertEqual(self.js(f"[{self.CLS},{blur}]"), ["lg,lite", "none"])
 
     def test_no_color_makes_the_text_hard_to_read(self):
         worst = self.js("""(()=>{const low={},put=(k,v)=>low[k]=Math.min(low[k]||99,v),hex=s=>{const p=s.match(/[\\d.]+/g).map(Number);return["#"+p.slice(0,3).map(x=>x.toString(16).padStart(2,"0")).join(""),p[3]]};
-          for(const dark of[true,false])for(const lg of[true,false])for(const ac of["#3daee9","#a974ea","#000000","#ffffff"])for(let h=22;h<=330;h+=11)for(const bg of["","none","205","180","145","26","325","268"]){
+          for(const dark of[true,false])for(const lg of[true,false])for(const ac of["#3daee9","#a974ea","#000000","#ffffff"])for(let h=22;h<=330;h+=11)for(const bg of["","none","match","205","180","145","26","325","268"]){
            const o=themeOf({auto:false,dark,ac,veil:dark?"#121420":"#f6f8fc"},String(h),bg,lg),v=o.v,fg=v["--fg"];put("button",cCt(v["--ach"],o.ac));
-           for(const [b,g] of[["--bg1","--glow1"],["--bg2","--glow2"]]){const u=cMix(v[b],...hex(v[g]));for(const x of[v[b],u]){put("text",cCt(fg,x));put("soft",cCt(cMix(x,fg,.7),x));put("color",cCt(v["--act"],x));put("fill",cCt(o.ac,x))}}}
+           for(const [b,g] of[["--bg1","--glow1"],["--bg2","--glow2"]]){const u=cMix(v[b],...hex(v[g]));for(const x of[v[b],u]){put("text",cCt(fg,x));put("soft",cCt(cMix(x,fg,.7),x));put("color",cCt(v["--act"],x));put("fill",cCt(o.ac,x))}}
+           if(lg)for(const s of["--gsp","--gn"]){const x=cMix(v["--bg1"],...hex(v[s]));for(const y of[x,cMix(x,"#ffffff",dark?.09:.7)]){put("bar",cCt(fg,y));put("bar soft",cCt(cMix(y,fg,.7),y));put("bar color",cCt(v["--act"],y))}
+            const h=cMix(v["--bg1"],...hex(v["--gsp"]));for(const y of[v["--bg1"],h,dark?cMix(h,"#ffffff",.12):cMix(h,"#767680",.16)])put("red",cCt(v["--errt"],y))}}
           return low})()""")
         self.assertGreater(worst.pop("fill"), 2.95); self.assertEqual({k: v for k, v in worst.items() if v < 4.5}, {})
 
