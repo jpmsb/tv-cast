@@ -144,7 +144,7 @@ text-shadow:-2px -2px 2px #000,2px -2px 2px #000,-2px 2px 2px #000,2px 2px 2px #
 .g::before{padding:.2vh;background:conic-gradient(from -52deg,rgba(255,255,255,.98),rgba(255,255,255,.55) 34deg,rgba(255,255,255,.16) 92deg,rgba(255,255,255,.3) 140deg,rgba(255,255,255,.9) 182deg,rgba(255,255,255,.42) 220deg,rgba(255,255,255,.14) 275deg,rgba(255,255,255,.5) 330deg,rgba(255,255,255,.98));-webkit-mask:linear-gradient(#000,#000) content-box,linear-gradient(#000,#000);-webkit-mask-composite:xor}
 .g::after{box-shadow:inset .5vh .7vh 1vh -.5vh rgba(255,255,255,.62),inset -.5vh -.7vh 1vh -.5vh rgba(255,255,255,.46),inset 1.1vh 0 1.7vh -1.1vh rgba(130,195,255,.5),inset -1.1vh 0 1.7vh -1.1vh rgba(255,178,128,.38),inset 0 0 1.5vh rgba(255,255,255,.17),inset 0 -1.4vh 2.2vh -1.5vh rgba(0,0,0,.4)}
 .h{position:fixed;font:700 6vh sans-serif;opacity:0;transform:scale(.86);transition:opacity .28s,transform .5s cubic-bezier(.25,1.45,.45,1);white-space:nowrap}.h.on{opacity:1;transform:none}
-#nb{position:fixed;top:3.6vh;left:0;right:0;text-align:center}#n{position:relative;display:inline-block;line-height:1.05;padding:1.5vh 4.6vh 1.8vh;border-radius:4.9vh}#n small{display:block;font:500 2.5vh sans-serif;margin-top:.5vh;opacity:.95}
+#nb{position:fixed;top:3.6vh;left:0;right:0;display:flex;align-items:center;justify-content:center;text-align:center}#n{position:relative;line-height:1.05;padding:.25em .77em .3em;border-radius:.82em}#n small{display:block;font:500 .417em/1.15 sans-serif;margin-top:.2em;opacity:.95}
 #e{right:4vw;font-size:4.6vh;line-height:1;padding:1.9vh 3.6vh;border-radius:5vh}
 #d{left:4vw;font-size:3vh;line-height:1.25;padding:1.9vh 3.2vh 2vh;border-radius:3.2vh}#d small{display:block;font:500 2.5vh sans-serif;opacity:.95}#d u{display:block;height:.7vh;margin:1.1vh 0 1.2vh;border-radius:.35vh;background:rgba(255,255,255,.28);overflow:hidden}#d b{display:block;height:100%;border-radius:.35vh;background:#fff}
 #w{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;min-width:25vh;max-width:80vw;padding:3.4vh 3.4vh 2.8vh;border-radius:3.4vh;text-align:center;color:#ebebf0;font:500 2.7vh sans-serif;background:rgba(30,30,32,.8);opacity:0;transition:opacity .25s}#w.on{opacity:1}#w.bare{background:none}
@@ -181,7 +181,9 @@ const n=go.n=(go.n||0)+1;loading=true;let k;try{k=(await(await fetch(F.url+'?key
 if(n!=go.n||over)return;base=k;open(F.url+'?ss='+k+'&n='+n+(alt?'&f=mp4':''))}
 function full(){return !!(document.fullscreenElement||document.webkitFullscreenElement)}
 function lay(){const W=innerWidth,H=innerHeight,bar=v.videoWidth?Math.max(0,(H-W*v.videoHeight/v.videoWidth)/2):0;
-let f=Math.min(.05*H,(bar-.014*H)/2.36);if(f<.034*H)f=.05*H;f=Math.min(.14*H,f*(F.scale||1));s.style.fontSize=f+'px';s.style.bottom=(.008*H+(F.subpos||0)/100*H)+'px'}
+let f=Math.min(.05*H,(bar-.014*H)/2.36);if(f<.034*H)f=.05*H;f=Math.min(.14*H,f*(F.scale||1));s.style.fontSize=f+'px';s.style.bottom=(.008*H+(F.subpos||0)/100*H)+'px';
+// the current time goes inside the top black bar, smaller if needed. Without a bar where it is readable, it stays over the picture
+const b=nw.parentNode.style,z=Math.min(.06*H,(bar-.018*H)/2.17),fit=z>=.034*H;nw.style.fontSize=(fit?z:.06*H)+'px';b.top=fit?0:'';b.height=fit?bar+'px':'';nw.style.boxShadow=fit?'none':''}
 function sub(){const t=T()-(F.delay||0);let x='';for(const c of C)if(c[0]<=t&&t<c[1])x+=(x?'\\n':'')+c[2];if(x!==cur){cur=x;s.textContent=x}}
 function tog(){P(v.paused)}
 function jump(d){show();go(T()+d)}
