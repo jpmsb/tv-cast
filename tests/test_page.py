@@ -116,7 +116,7 @@ class PageTest(WebCase):
         self.js("$('#t-tv').click()"); self.assertFalse(self.js(row)); self.js("$('#t-pc').click()"); self.assertTrue(self.js(row)); self.js("$('#t-ctl').click()"); self.core.calls.clear()
         self.js("$('#tvrow-b').click();$('#tvrow-b').click()"); self.assertEqual(self.js("$('#tvrow-b').textContent"), "Leaving…"); time.sleep(.3); self.assertEqual([c.get("id") for c in self.core.calls if c.get("do") == "closeapp"], ["n"])
         self.js("apply({...S,fg:{id:'home',title:'Home'}})"); self.assertTrue(self.js(row)); self.assertEqual(len(self.js(bar)), 5); self.assertTrue(self.js("$('#fgrow').classList.contains('hide')")); self.js("apply({...S,fg:{id:'n',title:'Netflix'}})"); self.assertEqual(self.js("$('#tvrow-b').textContent"), "Exit"); time.sleep(.3)
-        self.js("apply({...S,cast:{...S.cast,running:true}})"); self.assertTrue(self.js(row)); self.js("apply({...S,cast:{...S.cast,running:false},screen:{pc:true,on:true,back:'Netflix'},fg:{id:'hdmi',title:'HDMI'}});$('#tvrow-b').click()"); self.until("!tvBusy"); self.assertEqual([c["show"] for c in self.core.calls if c.get("do") == "screen"], ["media"])
+        self.js("apply({...S,cast:{...S.cast,running:true}})"); self.assertEqual(self.js("$('#tvrow-t').textContent"), "Computer screen"); self.js("apply({...S,cast:{...S.cast,running:false},screen:{pc:true,on:true,back:'Netflix'},fg:{id:'hdmi',title:'HDMI'}});$('#tvrow-b').click()"); self.until("!tvBusy"); self.assertEqual([c["show"] for c in self.core.calls if c.get("do") == "screen"], ["media"])
 
     def test_the_tv_turns_on_by_itself_only_if_allowed(self):
         does = lambda k: [c for c in self.core.calls if c.get("do") == k]
@@ -140,7 +140,7 @@ class PageTest(WebCase):
         self.assertEqual(self.js("[$('#tvrow').classList.contains('hide'),$('#tvrow-t').textContent,$('#tvrow-s').textContent,$('#tvrow-b').textContent]"), [False, "AirPlay", "Paused on the TV", "Exit"])
         for air, name, small in (("video", "Video via AirPlay", "Paused on the TV"), ("screen", "Screen via AirPlay", "On the TV now")):
             self.core.app_action = lambda d: {"ok": True, "app": "airplay", "play": "paused", "air": air}; self.js("apAsk()"); self.until(f"AP.air==='{air}'"); self.assertEqual(self.js("[$('#tvrow-t').textContent,$('#fg-t').textContent,$('#tvrow-s').textContent]"), [name, name, small])
-        self.js("apply({...S,cast:{...S.cast,running:true}})"); self.assertTrue(self.js("$('#tvrow').classList.contains('hide')"))
+        self.js("apply({...S,cast:{...S.cast,running:true}})"); self.assertEqual(self.js("$('#tvrow-t').textContent"), "Computer screen")
 
     def test_airplay_receiver_status_and_controls_on_the_phone(self):
         text = "$('#rx-s').textContent"; off = "$('#rx-off').classList.contains('hide')"
@@ -162,6 +162,47 @@ class PageTest(WebCase):
     def test_turning_off_the_tv_takes_two_taps(self):
         off = lambda: [c for c in self.core.calls if c.get("what") == "off"]; label = "$('#pw-off').textContent"; tap = "$('#pw-off').click()"; self.js("$('#h-pw').click();" + tap); self.assertEqual(self.js(label), "Tap again to turn off the TV"); self.js(tap); time.sleep(.45); self.assertEqual(off(), [])
         self.js("sheetClose('#pw-sheet');$('#h-pw').click()"); self.assertEqual(self.js(label), "Turn off the TV"); self.js(tap); time.sleep(.45); self.assertEqual(off(), []); self.js(tap); time.sleep(.3); self.assertEqual(len(off()), 1);
+
+    def test_the_screen_of_the_tv_turns_off_and_on_with_a_tap(self):
+        for pick, what, label in (("$('#scr-tg')", "screen_off", "Screen on"), ("$('#scr-tg')", "screen_on", "Screen off"), ("$('#pw-dark')", "screen_off", "Screen on")):
+            self.js(pick + ".click()"); self.until(f"$('#scr-tg').textContent==='{label}'", 2); self.assertEqual(self.core.calls[-1]["what"], what)
+
+    def test_the_remote_stops_the_cast(self):
+        row = "[$('#tvrow').classList.contains('hide'),$('#tvrow-t').textContent,$('#tvrow-b').textContent]"; cast = lambda **k: self.js("apply({...S,cast:%s})" % json.dumps({"running": True, "stopping": False, "info": "", **k})); cast()
+        for t in ("$('#t-ctl')", "$('#t-tv')", "$('#t-pc')"): self.js(t + ".click()"); self.assertEqual(self.js(row), [False, "Computer screen", "Stop"])
+        self.js("$('#tvrow-b').click()"); time.sleep(.3); self.assertEqual([(c["do"], c["on"]) for c in self.core.calls if c.get("do") == "cast"], [("cast", False)]); now = "$('#tvrow-s').textContent"; self.assertEqual(self.js(now), "Not on the TV yet"); cast(live=True); self.assertEqual(self.js(now), "On the TV now"); cast(stopping=True); self.assertTrue(self.js("$('#tvrow-b').disabled")); cast(running=False); self.assertNotEqual(self.js(row)[1:], ["Computer screen", "Stop"])
+
+    def test_the_way_back_to_the_tv_depends_on_why_it_is_away(self):
+        main = "[...$('#offcard').querySelectorAll('.primary:not(.hide)')].map(b=>b.textContent).join()"; at = lambda **k: self.js("apply({...S,...%s})" % json.dumps(k)); at(state="err"); self.assertEqual(self.js(main), "Turn on the TV"); at(state="idle"); self.assertEqual(self.js(main), "Connect"); at(state="err", ip=""); self.assertEqual(self.js(main), "Connect")
+        at(state="err", ip="10.0.0.9", wake={"open": False, "use": False, "now": "failed"}); self.assertEqual(self.js(main), "Try again"); at(state="busy"); self.assertEqual(self.js("$('#offhd').textContent"), "Looking for the TV…"); at(wake={"open": False, "use": False, "now": ""})
+        at(state="err", ip="10.0.0.9"); go = lambda t: self.js(f"document.querySelector('nav [data-tab={t}]').click()"); go("cast"); self.assertFalse(self.js("$('#offcard').classList.contains('hide')")); go("files"); self.assertTrue(self.js("$('#offcard').classList.contains('hide')")); self.assertEqual(self.js("$('#conn').textContent"), "Turn on the TV"); self.js("$('#conn').click()"); time.sleep(.3)
+        at(state="busy"); self.assertEqual(self.js("$('#conn').textContent"), "Cancel"); self.js("$('#conn').click()"); go("ctl"); self.js("$('#off-conn').click()"); time.sleep(.3); at(state="idle"); self.js("$('#off-conn').click()"); time.sleep(.3)
+        self.assertEqual([c.get("what") or c["do"] for c in self.core.calls if c.get("do") in ("power", "connect", "disconnect")], ["wol", "disconnect", "disconnect", "connect"])
+        pc = "$('#off-pc').classList.contains('hide')"; at(state="err", screen={"pc": True, "on": False, "back": ""}); self.assertTrue(self.js(pc)); at(wake={"open": False, "use": True, "now": ""}); self.until("!" + pc, 3)
+
+    def test_without_the_computer_the_page_says_so_and_comes_back(self):
+        head = "$('#lostcard').classList.contains('hide')?'':$('#losthd').textContent"; self.js("window.real=fetch;window.ES=EventSource;fetch=()=>Promise.reject(new Error('x'));EventSource=function(){this.addEventListener=()=>{};this.close=()=>{};setTimeout(()=>this.onerror&&this.onerror(),50)};mainEs.onerror();0"); self.assertEqual(self.js(head), "")
+        self.until(f"({head})==='No contact with the computer'"); self.assertTrue(self.js("$('#offcard').classList.contains('hide')&&document.body.classList.contains('lost')")); self.js("fetch=()=>Promise.resolve({status:401});$('#lost-go').click()"); self.until(f"({head})==='This phone lost access'")
+        self.assertTrue(self.js("(mainEs===null)")); self.js("fetch=real;EventSource=ES;$('#lost-go').click()"); self.until(f"({head})===''"); self.assertFalse(self.js("document.body.classList.contains('lost')"))
+        self.js("lostSoon(true)"); self.until(f"({head})==='Computer suspended'"); self.js("lostS=Date.now()-9000;lostEnd()"); self.assertEqual(self.js(head), "")
+
+    def test_every_tap_answers_at_once(self):
+        slow = "window.hold=[];fetch=()=>new Promise(r=>hold.push(r));"; done = "for(const r of hold)r(new Response(JSON.stringify({ok:false})));hold=[];new Promise(r=>setTimeout(r,60))"; self.js("window.real=fetch;" + slow + "apply({...S,apps:[{id:'n',title:'N',icon:0}]});document.querySelector('nav [data-tab=apps]').click()")
+        app = "document.querySelector('#apps .app span').textContent"; self.js("for(let i=0;i<2;i++)document.querySelector('#apps .app').click()"); self.assertEqual(self.js(f"[{app},hold.length]"), ["Opening…", 1]); self.js(done); self.assertEqual(self.js(app), "N")
+        go = "[$('#go').textContent,$('#go').disabled]"; self.js("$('#go').click()"); self.assertEqual(self.js(go), ["Starting…", True]); self.js("apply(S)"); self.assertEqual(self.js(go), ["Starting…", True]); self.js(done); self.assertEqual(self.js(go), ["Start casting", False])
+        self.js("$('#go').click();apply({...S,cast:{running:true,stopping:false,info:''}})"); self.assertEqual(self.js(go), ["Stop casting", False]); self.js("$('#k-short').children[2].click()"); self.assertTrue(self.js("document.querySelector('#p-kodi .kbar').classList.contains('busy')")); self.js("fetch=real;0")
+
+    def test_the_last_row_never_starts_behind_the_tabs(self):
+        self.js("setInterval=()=>0;nowBar1=()=>{};0"); end = "(e=>$('nav').getBoundingClientRect().top-e.getBoundingClientRect().bottom)"
+        for tab, last, main, least in (("ctl", "$('#ctlq')", "$('#dpad')", 112), ("mouse", "$('#p-mouse .quick')", "$('#pad2')", 120)):
+            self.js(f"document.querySelector('nav [data-tab={tab}]').click()")
+            for w, h in ((320, 568), (360, 640), (375, 667), (390, 763), (440, 900)):
+                self.cdp("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=True)
+                for look in ("true", "false"):
+                    for kb in ("true", "false"):
+                        self.js(f"(async()=>{{document.documentElement.classList.toggle('lg',{look});apply({{...S,apps:[{{id:'x',title:'X',icon:0}}],kb:{{focus:{kb},type:'text'}}}});scrollTo(0,0);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))}})()")
+                        self.assertTrue(self.js(f"!$('#kbchip').classList.contains('hide')==={kb}&&!$('#tvrow').classList.contains('hide')")); self.assertGreaterEqual(self.js(end + f"({last})"), 0, (tab, w, h, look, kb)); self.assertGreaterEqual(self.js(main + ".offsetHeight"), least)
+        self.js("$('#pc-box0').classList.remove('hide');$('#pc-info').classList.remove('hide');$('#pc-info').textContent='Code';0"); self.until(end + "($('#p-mouse .quick'))>=0", 3); self.js("$('#pc-auth').classList.remove('hide')"); self.until(end + "($('#p-mouse .quick'))>=0", 3)
 
     def test_every_input_is_one_tap_away_in_its_sheet(self):
         self.js("apply({...S,screen:{pc:true,on:false,back:''},inputs:[{id:'HDMI_1',label:'PC',pc:true,on:false},{id:'HDMI_2',label:'HDMI 2',pc:false,on:false}]})"); shut = "$('#sh-snd').classList.contains('hide')"
@@ -193,7 +234,7 @@ class PcKeyboardTest(PageTest):
 
     def setUp(self):
         d = Path(self.enterContext(tempfile.TemporaryDirectory())); shutil.copytree(webui.WEB_DIR, d, dirs_exist_ok=True); page = (d / "index.html").read_text(); guard = 'const pcDo=o=>location.protocol==="https:"?'
-        self.assertEqual(page.count(guard), 1); (d / "index.html").write_text(page.replace(guard, "const pcDo=o=>true?").replace('!document.hidden&&location.protocol==="https:"&&mTo', "!document.hidden&&mTo")); self.enterContext(mock.patch.object(webui, "WEB_DIR", d))
+        self.assertEqual(page.count(guard), 1); (d / "index.html").write_text(page.replace(guard, "const pcDo=o=>true?").replace('!document.hidden&&location.protocol==="https:"&&mTo', "!document.hidden&&mTo").replace('const pw=location.protocol==="https:"&&', "const pw=")); self.enterContext(mock.patch.object(webui, "WEB_DIR", d))
         super().setUp()
 
     def keys(self):
@@ -337,8 +378,11 @@ class PcKeyboardTest(PageTest):
         self.assertEqual(self.keys(), [("tab", [])]); self.assertEqual(self.js("document.activeElement.id"), "pc-kb")
         hint = "$('#pc-kb').placeholder"; ctrl = "$('#pc-mods').children[0].click()"; self.js(ctrl); self.assertEqual(self.js(hint), "Ctrl + next key"); self.js(ctrl); self.assertEqual(self.js(hint), "Ctrl locked"); self.js(ctrl); self.assertEqual(self.js(hint), "Type here")
 
-    def test_computer_power_only_while_controlling_it(self):
-        shown = "!$('#pw-pc').classList.contains('hide')"; self.js("setTarget('pc');document.querySelector('nav [data-tab=kodi]').click();$('#h-pw').click()"); self.assertFalse(self.js(shown))
+    def test_computer_power_in_every_tab_of_an_authorized_phone(self):
+        shown = "!$('#pw-pc').classList.contains('hide')"; pc = lambda **k: self.js("apply({...S,pc:%s})" % json.dumps({"enabled": True, "ready": True, "info": "", "term": False, **k})); self.js("$('#h-pw').click()"); self.js("pAuth=false"); pc(); self.assertFalse(self.js(shown)); self.js("pAuth=true;pcState(S.pc)"); self.assertTrue(self.js(shown))
+        for k in ("enabled", "ready"): pc(**{k: False}); self.assertFalse(self.js(shown), k)
+        pc(); tap = "$('#pc-susp').click()"; name = "$('#pc-susp span span').textContent"; sent = lambda: [c["what"] for c in self.core.calls if c.get("do") == "power"]; self.js(tap); self.assertEqual(self.js(name), "Tap again to suspend"); self.js(tap); time.sleep(.45); self.assertEqual(sent(), [])
+        self.js("sheetClose('#pw-sheet');$('#h-pw').click()"); self.assertEqual(self.js(name), "Suspend"); self.js(tap); time.sleep(.45); self.js(tap); time.sleep(.3); self.assertEqual(sent(), ["suspend"]); self.js("$('#pc-lock').click()"); self.until("$('#toast').textContent==='Computer locked'", 2); self.assertEqual(sent(), ["suspend", "lock"])
 
     def test_gesture_help_leaves_after_some_days_of_use(self):
         shown = lambda: self.js("getComputedStyle($('#m-tip')).display") != "none"; days = lambda n, d="'x'": self.js(f"lsSet('tvtipdpc','{n}|'+{d});mTwo()"); pick = lambda v: self.js(f"$('#m-tiph').value='{v}';$('#m-tiph').onchange({{target:$('#m-tiph')}})")
