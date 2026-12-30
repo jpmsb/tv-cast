@@ -677,7 +677,7 @@ let netK="";function netDraw(){if(!S||$("#net-sheet").classList.contains("hide")
  const card=(ic,t,sub,ips,none)=>{const c=document.createElement("div");c.className="net";c.innerHTML='<div class="nh">'+icon(ic)+"<div><b></b><small></small></div></div>";c.querySelector("b").textContent=t;c.querySelector("small").textContent=sub;
   for(const [ip,l] of ips){const b=document.createElement("button");b.className="nip";b.ariaLabel=tr("Copy {text}",{text:ip+(l?", "+l:"")});b.innerHTML="<span><b></b><small></small></span>"+icon("copy");b.querySelector("b").textContent=ip;const s=b.querySelector("small");l?s.textContent=l:s.remove();b.onclick=()=>{buzz();copyTxt(ip)};c.append(b)}
   if(!ips.length){const s=document.createElement("small");s.style.marginTop="10px";s.textContent=none;c.append(s)}return c};
- $("#nets").replaceChildren(card("tv",tr("LG TV"),ok?tr("Connected now"):S.state==="busy"?tr("Searching the network…"):tr("Not connected"),S.ip?[[S.ip,ok?"":tr("Last known address")]]:[],tr("Not found on the network yet.")),
+ $("#nets").replaceChildren(card("tv",tr("LG TV"),ok?tr("Connected now"):S.state==="off"?tr("The TV is off"):S.state==="busy"?tr("Searching the network…"):tr("Not connected"),S.ip?[[S.ip,ok?"":tr("Last known address")]]:[],tr("Not found on the network yet.")),
   card("pc",tr("Computer"),pc.length>1?tr("{n} network connections",{n:pc.length}):tr("Where TV Cast is open"),pc.map(x=>[x.ip,[x.kind,x.tv&&pc.length>1?tr("used with the TV"):""].filter(Boolean).join(" · ")]),tr("Address not available.")))}
 $("#h-net").onclick=()=>{buzz();sheetOpen("#net-sheet")};
 const sheetOn=(id,f)=>new MutationObserver(()=>{if(!$(id).classList.contains("hide"))f()}).observe($(id),{attributes:true,attributeFilter:["class"]});
@@ -696,9 +696,9 @@ function offShow(){const off=!lost&&!!S&&S.state!=="ok"&&(tab==="ctl"||tab==="ap
  $("#ctlseg").classList.toggle("hide",!c);for(const [i,on] of [["#t-ctl",tab==="ctl"],["#t-tv",tab==="mouse"&&mTo==="tv"],["#t-pc",tab==="mouse"&&mTo==="pc"]]){$(i).classList.toggle("on",on);$(i).setAttribute("aria-pressed",on)}
  slide($("#ctlseg"),0,0);
  document.body.classList.toggle("pcmode",mTo==="pc");document.body.classList.toggle("notv",off);for(const i of["#h-vd","#h-vu"])$(i).classList.toggle("hide",!up||tab==="ctl");$("#h-set").classList.toggle("hide",tab==="set");$("#conn").classList.toggle("hide",up||off||!S||wkOn()||!!lost);if(S)$("#conn").textContent={conn:tr("Connect"),wol:tr("Turn on the TV"),stop:tr("Cancel")}[S.state==="busy"?"stop":offMain()];
- tvRow();$("#offcard").classList.toggle("hide",!off);if(off){const go=wkOn(),b=S.state==="busy",no=!go&&!b&&S.wake&&S.wake.now==="failed",m=offMain(),out=m==="conn"&&!b;$("#offhd").textContent=go?tr("Turning on the TV…"):no?tr("The TV did not turn on"):b?tr("Looking for the TV…"):tr("The TV is not connected");$("#off-bar").classList.toggle("hide",!go&&!b);
-  for(const i of["wol","conn"]){const e=$("#off-"+i);e.classList.toggle("hide",go);e.classList.toggle("primary",i===m)}$("#off-wol").textContent=no?tr("Try again"):tr("Turn on the TV");$("#off-conn").textContent=b?tr("Cancel"):tr("Connect");
-  $("#offtxt").textContent=go?tr("It takes a few seconds, and the remote connects by itself."):no?tr("Check in the TV settings whether it can be turned on over the network."):out?S.ip?tr("Tap Connect to use the TV again."):tr("With the TV on, tap Connect to look for it on the network."):b&&!S.ip?tr("Searching the network…"):tr("If it is off, tap Turn on the TV and wait a few seconds.")}}
+ tvRow();$("#offcard").classList.toggle("hide",!off);if(off){const go=wkOn(),b=S.state==="busy",no=!go&&!b&&S.wake&&S.wake.now==="failed",m=offMain(),out=m==="conn"&&!b,sb=S.state==="off";$("#offhd").textContent=go?tr("Turning on the TV…"):no?tr("The TV did not turn on"):b?tr("Looking for the TV…"):sb?tr("The TV is off"):tr("The TV is not connected");$("#off-bar").classList.toggle("hide",!go&&!b);
+  for(const i of["wol","conn"]){const e=$("#off-"+i);e.classList.toggle("hide",go||sb&&i==="conn");e.classList.toggle("primary",i===m)}$("#off-wol").textContent=no?tr("Try again"):tr("Turn on the TV");$("#off-conn").textContent=b?tr("Cancel"):tr("Connect");
+  $("#offtxt").textContent=go?tr("It takes a few seconds, and the remote connects by itself."):no?tr("Check in the TV settings whether it can be turned on over the network."):out?S.ip?tr("Tap Connect to use the TV again."):tr("With the TV on, tap Connect to look for it on the network."):b&&!S.ip?tr("Searching the network…"):sb?tr("Tap Turn on the TV and wait a few seconds."):tr("If it is off, tap Turn on the TV and wait a few seconds.")}}
 // what leads back to the TV: turning it on, or connecting when it was the app that left or the TV was never found
 const offMain=()=>S.wake&&S.wake.now==="failed"?"wol":!S.ip||S.state==="idle"?"conn":"wol";
 $("#msgb").onclick=()=>{const v=$("#msg").value.trim();if(v)act({do:"toast",text:v}).then(j=>{if(j.ok){$("#msg").value="";toast(tr("Message sent"));sheetClose("#sh-msg")}})};
@@ -707,7 +707,7 @@ $("#msg").onkeydown=e=>{if(e.key==="Enter")$("#msgb").click()};$("#url").onkeydo
 $("#vol").oninput=e=>{$("#voll").textContent=e.target.value;clearTimeout(volT);volT=setTimeout(()=>act({do:"vol",value:+e.target.value}),120)};
 $("#mute").onchange=e=>act({do:"mute",on:e.target.checked});
 async function inputGo(i){buzz();if(i.on||(await act({do:"input",id:i.id})).ok)sheetClose("#sh-snd")}
-const conn=()=>act({do:S&&["ok","busy"].includes(S.state)?"disconnect":"connect"});$("#conn").onclick=()=>S&&S.state!=="busy"&&S.state!=="ok"&&offMain()==="wol"?$("#pw-on").onclick():conn();
+const conn=()=>act({do:S&&["ok","busy","off"].includes(S.state)?"disconnect":"connect"});$("#conn").onclick=()=>S&&S.state!=="busy"&&S.state!=="ok"&&offMain()==="wol"?$("#pw-on").onclick():conn();
 let goT=0;$("#go").onclick=async()=>{buzz();const on=!(S&&S.cast.running),end=()=>{goT=0;goDraw()};if(!on)return act({do:"cast",on});clearTimeout(goT);goT=setTimeout(end,70000);goDraw();const j=await act({do:"cast",on});clearTimeout(goT);if(j.ok)goT=setTimeout(end,8000);else end()};
 function goDraw(){if(!S)return;const c=S.cast,b=$("#go");if(c.running){clearTimeout(goT);goT=0}b.textContent=c.stopping?tr("Ending…"):c.running?tr("Stop casting"):goT?tr("Starting…"):tr("Start casting");b.classList.toggle("stop",c.running);b.disabled=c.stopping||!!goT}
 $("#cast-stop").onclick=()=>act({do:"cast",on:false});
@@ -929,7 +929,7 @@ let thUrl=null,thBusy=false,thFails=0,thSkip=0;
 async function thumbTick(force){if(!$("#thumbon").checked)return;if(thBusy||document.hidden||$("#p-ctl").classList.contains("hide")||!S||S.state!=="ok"||scrLive)return;
  if(!force&&thFails>=3&&++thSkip%6)return;   // TV without a picture, for example turned off: try much less often
  thBusy=true;const ac=new AbortController(),to=setTimeout(()=>ac.abort(),10000);
- try{const r=await fetch("/api/screen.jpg?thumb=1&n="+Date.now(),{headers:AUTH,cache:"no-store",signal:ac.signal});if(!r.ok)throw 0;const u=URL.createObjectURL(await r.blob()),old=thUrl;
+ try{const r=await fetch("/api/screen.jpg?thumb=1&n="+Date.now(),{headers:AUTH,cache:"no-store",signal:ac.signal});if(!r.ok||S.state!=="ok")throw 0;const u=URL.createObjectURL(await r.blob()),old=thUrl;
   const im=$("#thumb");im.src=u;thUrl=u;im.classList.remove("hide");if(old)URL.revokeObjectURL(old);thFails=0}
  catch(_){thFails++;if(thFails>=3)$("#thumb").classList.add("hide")}
  clearTimeout(to);thBusy=false}
@@ -981,10 +981,12 @@ function plRender(p){PL=p;const act=p&&p.active,live=act&&p.kind!=="image";
 // what is playing follows the person in every tab; on the Kodi tab its live data is used
 const kNow=()=>tab==="kodi"&&kSt&&kSt.play||null;
 function nowBar(){const c=document.body.classList,m=c.contains("mini");nowBar1();fitSoon();if(m!==c.contains("mini")){kFit();kDraw()}}
-function nowBar1(){const p=PL,on=!!(p&&p.active&&S&&S.state==="ok"),k=kNow();if(tab==="kodi"&&kSt&&(kSt.kind==="play"||!$("#k-stage").classList.contains("hide"))){$("#now").classList.add("hide");document.body.classList.remove("mini");return}if(k){$("#now").classList.remove("hide");document.body.classList.add("mini");$("#now-a").textContent=k.title||tr("Video in Kodi");$("#now-b").textContent=(k.buf?tr("Loading…"):k.paused?tr("Paused"):k.tv?tr("On the TV"):tr("In Kodi"))+(k.dur?" · "+plFmt(k.pos)+" / "+plFmt(k.dur):"");$("#now-i").style.width=k.dur?`calc((100% - 2*var(--ni,0px))*${k.pos/k.dur})`:"0";nowPP(k.paused);$("#now-pp").disabled=false;return}
+// a video can be on hold in a TV that is off and still connected, and it has to be possible to stop it
+const linked=()=>!!S&&(S.state==="ok"||S.state==="off");
+function nowBar1(){const p=PL,on=!!(p&&p.active&&linked()),k=kNow();if(tab==="kodi"&&kSt&&(kSt.kind==="play"||!$("#k-stage").classList.contains("hide"))){$("#now").classList.add("hide");document.body.classList.remove("mini");return}if(k){$("#now").classList.remove("hide");document.body.classList.add("mini");$("#now-a").textContent=k.title||tr("Video in Kodi");$("#now-b").textContent=(k.buf?tr("Loading…"):k.paused?tr("Paused"):k.tv?tr("On the TV"):tr("In Kodi"))+(k.dur?" · "+plFmt(k.pos)+" / "+plFmt(k.dur):"");$("#now-i").style.width=k.dur?`calc((100% - 2*var(--ni,0px))*${k.pos/k.dur})`:"0";nowPP(k.paused);$("#now-pp").disabled=false;return}
  $("#now").classList.toggle("hide",!on);document.body.classList.toggle("mini",on);if(!on)return;
  $("#now-a").textContent=p.title||tr("Video on the TV");$("#now-b").textContent=(p.held?tr("Back to the video"):{LOADING:tr("Opening on the TV…"),PAUSED:tr("Paused"),BUFFERING:tr("Loading…")}[p.state]||tr("On the TV"))+(p.dur>0?" · "+plFmt(p.pos)+" / "+plFmt(p.dur):"");$("#now-i").style.width=p.dur>0?`calc((100% - 2*var(--ni,0px))*${p.pos/p.dur})`:"0";nowPP(p.state==="PAUSED");$("#now-pp").ariaLabel=p.held?tr("Back to the video on the TV"):p.state==="PAUSED"?tr("Resume"):tr("Pause");$("#now-pp").disabled=p.kind==="image"}
-let plT=0;async function plPoll(slow){if(plBusy||document.hidden||!S||S.state!=="ok")return;if(slow===true&&!sheetEl["#sh-play"]&&!sheetEl["#sh-sub"]&&Date.now()-plT<4000)return;plT=Date.now();plBusy=true;
+let plT=0;async function plPoll(slow){if(plBusy||document.hidden||!linked())return;if(slow===true&&!sheetEl["#sh-play"]&&!sheetEl["#sh-sub"]&&Date.now()-plT<4000)return;plT=Date.now();plBusy=true;
  try{const r=await fetch("/api/play?n="+Date.now(),{headers:AUTH,cache:"no-store"});if(r.ok)plRender((await r.json()).play)}catch(_){}plBusy=false}
 setInterval(()=>plPoll(true),1500);$("#now-pp").onclick=()=>{buzz();if(kNow())kKey("playpause");else $("#play-pp").onclick()};$("#now-t").onclick=()=>{if(kNow())sheetOpen("#sh-kplay");else{sheetOpen("#sh-play");plPoll()}};document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>setTimeout(plPoll,50)));
 async function plSend(url){if(!url)return;$("#play-go").disabled=true;$("#play-go").textContent=tr("Opening…");toast(tr("Sending to the TV… (websites may take a few seconds)"));
@@ -1337,7 +1339,7 @@ function apply(s){S=s;applyTheme(s.theme);netDraw();const ok=s.state==="ok";
  try{const e=s.err||{n:0};if(errSeen===null)errSeen=e.n;else if(e.n!==errSeen){errSeen=e.n;if(e.msg)toast(e.msg)}
 }catch(_){}
  const go=wkOn();$("#dot").className="dot "+(go?"busy":{ok:"ok",err:"err",busy:"busy"}[s.state]||"");if(go)stSet(tr("Turning on the TV…"));else if(ok)stSet((s.fg&&s.fg.title)||tr("Connected")," · "+(s.mute?tr("muted"):tr("vol. {n}",{n:s.volume})));else stSet(s.status);
- for(const i of["#pw-conn","#pw-off"])$(i).classList.toggle("hide",!ok);if(ok&&!pwOk){pwOk=true;pwSoon(200)}else if(!ok){pwOk=false;pwS=""}pwDraw();offShow();wkEnd();nowBar();
+ $("#pw-off").classList.toggle("hide",!ok);$("#pw-conn").classList.toggle("hide",!linked());$("#pw-conn").querySelector("small").classList.toggle("hide",!ok);if(s.state==="off"){$("#thumb").classList.add("hide");thFails=0}if(ok&&!pwOk){pwOk=true;pwSoon(200)}else if(!ok){pwOk=false;pwS=""}pwDraw();offShow();wkEnd();nowBar();
  const o=s.options;if(!$("#s-transp"))build(o);
  if(Date.now()-editing>1200){for(const [k] of FIELDS)$("#s-"+k).value=s.settings[k];}
  for(const k of["kbps","fps","custom"]){const e=$("#s-"+k),v=s.settings[k];if(k==="custom"){$("#customw").classList.toggle("hide",s.settings.mon!==1);if(v&&![...e.options].some(x=>x.value===v))e.add(new Option(v,v))}if(document.activeElement!==e)e.value=v}
@@ -1360,7 +1362,7 @@ function lostSoon(sleep){if(sleep)lostS=Date.now();if(!lostT)lostT=setTimeout(()
 function lostEnd(){if(lostS&&Date.now()-lostS<6000)return;clearTimeout(lostT);lostT=lostS=0;lostSet("")}
 $("#lost-go").onclick=()=>{buzz();lostS=0;connect()};document.addEventListener("visibilitychange",()=>{if(!document.hidden&&lost)connect()});
 let mainEs=null,mainT=0,mainTm=0;addEventListener("pagehide",()=>{clearTimeout(mainTm);if(mainEs)mainEs.close();mainEs=null;if(kes)kes.close();kes=null;kOn=false;clearTimeout(kTm)});addEventListener("pageshow",e=>{if(e.persisted){if(!mainEs)connect();kLink()}});
-function connect(){clearTimeout(mainTm);if(mainEs)mainEs.close();mainT=Date.now();const es=mainEs=new EventSource("/api/events?t="+encodeURIComponent(T));es.addEventListener("ka",()=>{mainT=Date.now();lostEnd()});es.onmessage=e=>{mainT=Date.now();lostEnd();const was=S&&S.state;apply(JSON.parse(e.data));if(S&&S.state==="ok"&&was!=="ok")plPoll()};
+function connect(){clearTimeout(mainTm);if(mainEs)mainEs.close();mainT=Date.now();const es=mainEs=new EventSource("/api/events?t="+encodeURIComponent(T));es.addEventListener("ka",()=>{mainT=Date.now();lostEnd()});es.onmessage=e=>{mainT=Date.now();lostEnd();const was=S&&S.state;apply(JSON.parse(e.data));if(linked()&&was!==S.state)plPoll()};
  es.onerror=()=>{if(mainEs!==es)return;$("#dot").className="dot err";stSet(tr("No connection to the computer…"));if(lost!=="key")lostSoon();es.close();mainEs=null;clearTimeout(mainTm);
   const again=()=>{if(!mainEs){clearTimeout(mainTm);mainTm=setTimeout(connect,2500)}},ac=new AbortController(),to=setTimeout(()=>ac.abort(),5000);
   fetch("/api/state",{headers:AUTH,signal:ac.signal}).then(r=>{if(r.status===401||r.status===403){if(!mainEs){clearTimeout(lostT);lostT=lostS=0;stSet(tr("This phone lost access"));lostSet("key")}}else again()}).catch(again).finally(()=>clearTimeout(to))}}
