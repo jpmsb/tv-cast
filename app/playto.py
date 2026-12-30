@@ -1792,6 +1792,11 @@ class Player:
     # ---- the TV showing the computer through HDMI: the video stays on hold, paused, until it comes back
     def _page(self): cur = self.cur; return cur[2] if cur and cur[0] == "web" else None
 
+    def tv_back(self):
+        """The TV turned on again before the limit of a video on hold."""
+        pg = self._page()
+        if pg: pg.lost = 0.0
+
     def held(self): pg = self._page(); return self.parked is not None or bool(pg and pg.held)
 
     def park(self):
