@@ -155,10 +155,12 @@ let last=F.start,hold=false,loading=true,retry=0;
 function T(){return loading||v.error?last:last=base+v.currentTime}
 function D(){return F.remux?F.dur:(isFinite(v.duration)?v.duration:F.dur)}
 // Clock over the video: 5 s when starting, seeking and resuming, and all the time while paused. skew: PC clock in local time minus the TV clock
-const nw=document.getElementById('n'),nt=document.getElementById('nt'),en=document.getElementById('e'),dd=document.getElementById('d');let dl=null,skew=null,until=0,want=true,endT=0;
+const nw=document.getElementById('n'),nt=document.getElementById('nt'),en=document.getElementById('e'),dd=document.getElementById('d');let dl=null,skew=null,until=0,want=true,endT=0,at=0;
 function show(){want=true;until=Date.now()+5000}
+// starts the 5 s when the video moves: the TV may resume it by itself, and then no new playing event comes
+function moves(){if(want){want=false;until=Date.now()+5000}}
 function hm(t){return new Date(t).toISOString().slice(11,16)}
-function hud(){const now=Date.now()+(skew||0),on=skew!==null&&started&&!over&&!end&&(hold||v.paused||want||Date.now()<until),d=D();
+function hud(){const c=v.currentTime;if(c>at&&started&&!loading&&!hold&&!v.paused&&!v.seeking)moves();at=c;const now=Date.now()+(skew||0),on=skew!==null&&started&&!over&&!end&&(hold||v.paused||want||Date.now()<until),d=D();
 nw.className=on?'h g on':'h g';en.className=on&&d?'h g on':'h g';const od=on&&dl&&(hold||v.paused);dd.className=od?'h g on':'h g';if(!on)return;if(od)up(dd);nt.textContent=hm(now);if(!d)return;
 const x=now+Math.max(0,d-T())*1000;if(Math.abs(x-endT)>3000)endT=x;en.textContent=L.ends.replace('{time}',hm(endT));
 up(en)}
@@ -186,7 +188,7 @@ function jump(d){show();go(T()+d)}
 function ok(){if(full())return tog();const p=document.documentElement;const r=(p.requestFullscreen||p.webkitRequestFullscreen).call(p);if(r&&r.catch)r.catch(()=>{})}
 document.onclick=ok;document.onkeydown=e=>{const k=e.keyCode;if(k==13)ok();else if(k==37||k==412)jump(-10);else if(k==39||k==417)jump(10);else if(k==415)P(true);else if(k==19)P(false);else if(k==413)stop();else return;e.preventDefault()};
 function stop(){end=over=true;v.pause();v.removeAttribute('src');v.load();s.textContent='';tick();setTimeout(()=>window.close(),300)}
-let cut=-1,buffering=false;v.onended=()=>{if(swap)return;const t=T();if(F.remux&&F.dur&&t<F.dur-5&&Math.abs(t-cut)>3){cut=t;return again('stream cut')}end=true;tick()};let started=false,gone=0;v.onplaying=()=>{if(!swap)aud(true);started=true;buffering=false;if(want){want=false;until=Date.now()+5000}};
+let cut=-1,buffering=false;v.onended=()=>{if(swap)return;const t=T();if(F.remux&&F.dur&&t<F.dur-5&&Math.abs(t-cut)>3){cut=t;return again('stream cut')}end=true;tick()};let started=false,gone=0;v.onplaying=()=>{if(!swap)aud(true);started=true;buffering=false;moves()};
 v.onwaiting=()=>{if(started&&!hold)buffering=true};v.oncanplay=()=>{if(started)buffering=false};
 v.onerror=()=>{if(over||swap)return;const w=('error '+(v.error&&v.error.code)+' '+(v.error&&v.error.message||'')).trim();again(w)};
 v.onloadedmetadata=()=>{if(swap)return;lay();aud(false);if(loading){if(!F.remux&&last>0)v.currentTime=last;loading=false}};v.ontimeupdate=()=>{if(v.currentTime>1&&!v.error)tries=0};onresize=lay;
