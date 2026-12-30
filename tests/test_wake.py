@@ -38,6 +38,10 @@ class WakeTest(unittest.TestCase):
     def test_a_connected_tv_may_be_in_standby(self):
         self.turn_on(); self.w._tv_power = "off"; self.assertFalse(self.k.on()); self.w._tv_power = "other"; self.assertTrue(self.k.on()); self.k.power(False, "on", True); self.assertFalse(self.k.on())
 
+    def test_standby_is_only_for_a_connected_tv(self):
+        self.assertFalse(self.k.standby()); self.turn_on(); self.assertFalse(self.k.standby()); self.k.power(False, "on", True); self.assertTrue(self.k.standby()); self.k.power(False, "on", False); self.assertFalse(self.k.standby())
+        self.w._tv_power = "off"; self.assertTrue(self.k.standby()); self.w.tv = None; self.assertFalse(self.k.standby())
+
     def test_the_button_shows_what_happens(self):
         self.k.use = False; self.assertEqual((self.k.asked_on(), self.k.stage()), ("", "on")); time.sleep(.4); self.assertTrue(self.k.tick()); self.assertEqual(self.w.sent, 2)
         time.sleep(1); self.assertFalse(self.k.tick()); self.assertEqual(self.k.stage(), "failed"); self.k.asked_on(); self.assertEqual(self.k.stage(), "on"); self.turn_on(); self.assertFalse(self.k.tick()); self.assertEqual(self.k.stage(), "")
