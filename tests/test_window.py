@@ -7,7 +7,7 @@ CODE = r"""
 import json, sys
 import tvcast_qt as qt
 from PyQt6.QtTest import QTest
-log = []; qt.pcscreen.tv_port = lambda: None          # not the cable of this computer
+log = []; qt.webui.TLS_PORT = 18890; qt.pcscreen.tv_port = lambda: None          # not the cable of this computer
 ANSWERS = {"com.webos.applicationManager/getForegroundAppInfo": {"appId": "netflix"}, "com.webos.service.tvpower/power/getPowerState": {"state": "Active"},
            "com.webos.service.ime/registerRemoteKeyboard": {"currentWidget": {"focus": True, "contentType": "text"}}, "audio/getVolume": {"volumeStatus": {"volume": 11, "muteStatus": False}}, "com.webos.media/getForegroundAppInfo": {"foregroundAppInfo": [{"appId": "netflix", "playState": "paused"}]},
            "tv/getExternalInputList": {"devices": [{"id": "HDMI_1", "label": "PC"}]}, "com.webos.applicationManager/listLaunchPoints": {"launchPoints": [{"id": "netflix", "title": "Netflix"}]}}
