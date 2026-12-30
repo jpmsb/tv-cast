@@ -319,13 +319,13 @@ def qr_pixmap(text, scale=8, quiet=4):
 
 
 class PhoneDialog(QDialog):
-    """Connect the phone: turns the web access on or off and shows the QR code and the link. Reached from the header in any tab."""
+    """Phone: turns the web access on or off and shows the QR code and the link. Reached from the header in any tab."""
     def __init__(self, win):
-        super().__init__(win); self.win = win; self._shown_link = None; self.setWindowTitle(tr("Connect the phone")); self.setMinimumWidth(380)
+        super().__init__(win); self.win = win; self._shown_link = None; self.fresh = False; self.setWindowTitle(tr("Phone")); self.setMinimumWidth(380)
         v = QVBoxLayout(self); v.setContentsMargins(22, 18, 22, 16); v.setSpacing(10)
         self.check = QCheckBox(tr("Allow access from the phone (browser)")); self.check.setChecked(True); self.check.toggled.connect(win.on_web); v.addWidget(self.check)
         self.title = QLabel(tr("Point the phone camera at the code")); self.title.setObjectName("tvname"); self.title.setAlignment(Qt.AlignmentFlag.AlignCenter); v.addWidget(self.title)
-        self.sec = QCheckBox(tr("Secure link (HTTPS): needed for the gyroscope")); self.sec.setChecked(win.https_pref); self.sec.toggled.connect(self._sec); v.addWidget(self.sec)
+        self.sec = QCheckBox(tr("Secure link (HTTPS): needed to point with the phone")); self.sec.setChecked(win.https_pref); self.sec.toggled.connect(self._sec); v.addWidget(self.sec)
         self.qr = QLabel(); self.qr.setAlignment(Qt.AlignmentFlag.AlignCenter); self.qr.setMinimumHeight(250); v.addWidget(self.qr)
         self.host = QLabel(""); self.host.setAlignment(Qt.AlignmentFlag.AlignCenter); self.host.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse); v.addWidget(self.host)
         self.hint = QLabel(""); self.hint.setObjectName("cap"); self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter); self.hint.setWordWrap(True); v.addWidget(self.hint)
@@ -336,8 +336,21 @@ class PhoneDialog(QDialog):
         self.files.setToolTip(tr("Home folder and USB drives, only on authorized phones. Hidden items never appear."))
         self.pcinfo = QLabel(""); self.pcinfo.setObjectName("cap"); self.pcinfo.setAlignment(Qt.AlignmentFlag.AlignCenter); self.pcinfo.setWordWrap(True); v.addWidget(self.pcinfo)
         h = QHBoxLayout(); self.copy = QPushButton(tr("Copy link")); self.copy.clicked.connect(win.copy_web_link)
-        b = QPushButton(tr("Close")); b.clicked.connect(self.close); b.setAutoDefault(False); self.copy.setAutoDefault(False)
-        h.addWidget(self.copy, 1); h.addWidget(b, 1); v.addLayout(h); self.refresh()
+        self.renew = QPushButton(tr("Generate new code")); self.renew.setToolTip(tr("Every phone loses the access until it reads the new code.")); self.renew.clicked.connect(self._ask_renew)
+        b = QPushButton(tr("Close")); b.clicked.connect(self.close)
+        for x in (self.copy, self.renew, b): x.setAutoDefault(False); h.addWidget(x, 1)
+        v.addLayout(h); self.refresh()
+
+    def _ask_renew(self):
+        b = QMessageBox(QMessageBox.Icon.Warning, tr("Generate new code"), tr("Generate a new code?"), parent=self)
+        b.setInformativeText(tr("Every phone loses the access at once, and each one has to read the new code to come back."))
+        yes = b.addButton(tr("Generate new code"), QMessageBox.ButtonRole.AcceptRole); no = b.addButton(tr("Cancel"), QMessageBox.ButtonRole.RejectRole); b.setDefaultButton(no); b.setEscapeButton(no)
+        def done(_=0):
+            go = b.clickedButton() is yes; b.deleteLater()
+            if not go: return
+            self.fresh = self.win.new_code(); self.refresh()
+            if not self.fresh: QMessageBox.warning(self, tr("Generate new code"), tr("The new code could not be generated."))
+        b.finished.connect(done); b.setModal(True); b.show(); self.ask = b
 
     def _sec(self, on): self.win.https_pref = on; self.win._save(); self.refresh()
 
@@ -350,18 +363,21 @@ class PhoneDialog(QDialog):
         self.files.blockSignals(True); self.files.setChecked(self.win.files_pref); self.files.blockSignals(False)
         self.pcinfo.setText(self.win.pc_status()); self.pcinfo.setVisible(bool(self.pcinfo.text()))
         for w in (self.qr, self.host, self.title): w.setVisible(on or w is self.qr)
-        self.copy.setEnabled(on)
+        self.copy.setEnabled(on); self.renew.setEnabled(on)
         if on:
-            if link != self._shown_link: self._shown_link = link; self.qr.setPixmap(qr_pixmap(link, 6))
+            if link != self._shown_link: self._shown_link = link; m = qr_pixmap(link, 6 if self.screen().availableGeometry().height() > 850 else 5); self.qr.setPixmap(m); self.qr.setMinimumHeight(m.height())
             self.host.setText(link.split("?")[0])
             self.hint.setText(tr("The phone must be on the same Wi-Fi network as the computer.\nThe code contains the access key: do not share it.")
                               + ("\n" + tr("The first time, the browser warns that the certificate is not trusted (it is the app's own): accept and continue.") if link.startswith("https") else "")
+                              + ("\n" + tr("On the iPhone, delete the icon of the home screen and add it again. On Android, open the code in the browser.") if self.fresh else "")
                               + ("\n" + tr("HTTPS unavailable right now: using the HTTP link.") if self.win.https_pref and not link.startswith("https") else ""))
         else:
             self._shown_link = None; self.qr.clear(); self.qr.setText(tr("Access turned off")); self.host.setText("")
             self.hint.setText(tr("Check the option above to create the QR code and the link."))
+        self.layout().activate(); self.setMinimumHeight(self.layout().totalHeightForWidth(max(self.width(), self.minimumSizeHint().width())))   # the lines that wrap do not count in the height of the window
 
     def showEvent(self, ev): self.refresh(); super().showEvent(ev)
+    def hideEvent(self, ev): self.fresh = False; super().hideEvent(ev)
 
 
 class ElideLabel(QLabel):
@@ -1207,7 +1223,7 @@ class Win(QMainWindow):
         self.ip.setClearButtonEnabled(True); self.ip.returnPressed.connect(self.on_connect)
         self.conn = QPushButton(tr("Connect")); self.conn.clicked.connect(self.on_connect); self.conn.setMinimumHeight(32)
         self.phonedlg = PhoneDialog(self); self.webon = self.phonedlg.check
-        self.phonebtn = QPushButton(); self.phonebtn.setToolTip(tr("Connect the phone (QR code and link)")); self.phonebtn.setFixedSize(38, 32)
+        self.phonebtn = QPushButton(tr("Phone")); self.phonebtn.setToolTip(tr("Connect the phone (QR code and link)")); self.phonebtn.setMinimumHeight(32)
         self._glyph(self.phonebtn, "phone"); self.phonebtn.clicked.connect(self.open_phone)
         self.appbtn = QPushButton(); self.appbtn.setToolTip(tr("Appearance: color theme and background opacity")); self.appbtn.setFixedSize(38, 32)
         self._glyph(self.appbtn, "palette"); self.appbtn.clicked.connect(self.open_appearance)
@@ -1509,7 +1525,7 @@ class Win(QMainWindow):
             if koditv.available(): t["kodi"] = m.addAction(tr("Open Kodi")); t["kodi"].triggered.connect(lambda: self.show_kodi(True))
             m.addAction(tr("Appearance…")).triggered.connect(self.open_appearance)
             t["conn"] = m.addAction(""); t["conn"].triggered.connect(self.on_connect)
-            t["qr"] = m.addAction(tr("QR code for the phone")); t["qr"].triggered.connect(self.open_phone)
+            t["qr"] = m.addAction(tr("Phone…")); t["qr"].triggered.connect(self.open_phone)
             t["link"] = m.addAction(tr("Copy the phone link")); t["link"].triggered.connect(self.copy_web_link)
             m.addSeparator(); m.addAction(tr("Exit")).triggered.connect(self.quit_app)
         t = self._tm; on = bool(self.tv)
@@ -2141,7 +2157,7 @@ class Win(QMainWindow):
             self.cast.send_signal(signal.SIGINT)
 
     def _cast_started(self):
-        self._cast_live = True; self.notify(tr("Cast resumed") if self._recon else tr("Cast started"), self.transp.currentText())
+        self._cast_live = True; self._web_changed(); self.notify(tr("Cast resumed") if self._recon else tr("Cast started"), self.transp.currentText())
 
     def _retry_on_cpu(self, proc):
         """A cast with the GPU that dropped by a hang or a capture failure starts again once with the CPU."""
@@ -2219,14 +2235,27 @@ class Win(QMainWindow):
             if tok != cfg.get("web_token"): tvcast.save_cfg(web_token=tok)
             self.phone.pc_key = cfg.get("pc_key") or ""   # before the server, so it is already in the QR code
             if not self.phone.pc_key: self.phone.new_key()
-            try:
-                self._cert_ips = self._net_ips(); tls = webui.ensure_cert(self._cert_ips, self._cert_names())
-                self.web = webui.WebUI(self.phone, tok, int(cfg.get("web_port", 8780)), tls); self.web.start()
-            except OSError as e:
-                self.web = None; self.webon.blockSignals(True); self.webon.setChecked(False); self.webon.blockSignals(False)
-                self.say_toast(tr("Web interface unavailable: {error}", error=e))
+            self._open_web(tok, int(cfg.get("web_port", 8780)))
         elif not on and self.web: self.web.stop(); self.web = None
         self.apply_pc(); self.refresh_tray()
+
+    def _open_web(self, tok, port):
+        try:
+            self._cert_ips = self._net_ips(); tls = webui.ensure_cert(self._cert_ips, self._cert_names())
+            self.web = webui.WebUI(self.phone, tok, port, tls); self.web.start()
+        except OSError as e:
+            self.web = None; self.webon.blockSignals(True); self.webon.setChecked(False); self.webon.blockSignals(False)
+            self.say_toast(tr("Web interface unavailable: {error}", error=e))
+
+    def new_code(self):
+        """Takes the access of every phone: the keys and the server are others, so what was open with the old keys closes. A terminal that is open goes on, for whoever has the new code."""
+        if not self.web: return False
+        tok, key, port = secrets.token_urlsafe(18), secrets.token_urlsafe(24), self.web.port
+        try: tvcast.save_cfg(web_token=tok, pc_key=key)
+        except OSError as e: self.say_toast(str(e)); return False       # nothing changed: the old code still works
+        self.web.stop(); self.web = None; self.phone.forget(key)
+        if self.pcask: self.pcask.close()
+        self._open_web(tok, port); self.refresh_tray(); return bool(self.web)
 
     def my_ip(self):
         try: return my_ip(self.ip.text().strip() or tvcast.load_cfg().get("ip") or "192.168.0.1")
