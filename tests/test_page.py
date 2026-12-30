@@ -5,7 +5,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from webcase import WebCase
-import i18n, webui
+import i18n, playto, webui
 from tv.ws import WS
 
 CHROME = next(filter(None, map(shutil.which, ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"))), None)
@@ -469,6 +469,31 @@ class LookTest(PageTest):
            for(const [b,g] of[["--bg1","--glow1"],["--bg2","--glow2"]]){const u=cMix(v[b],...hex(v[g]));for(const x of[v[b],u]){put("text",cCt(fg,x));put("soft",cCt(cMix(x,fg,.7),x));put("color",cCt(v["--act"],x));put("fill",cCt(o.ac,x))}}}
           return low})()""")
         self.assertGreater(worst.pop("fill"), 2.95); self.assertEqual({k: v for k, v in worst.items() if v < 4.5}, {})
+
+
+class TvPageTest(PageTest):
+    """The page the TV opens to play a video, with a real one."""
+    for _n in [n for n in dir(PageTest) if n.startswith("test_")]: locals()[_n] = None
+
+    def setUp(self):
+        super().setUp(); f = self.tmp / "v.webm"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=s=64x64:r=10:d=120", "-c:v", "libvpx", "-g", "10", f], check=True)
+        ms = playto.MediaServer(); ms.start(); self.addCleanup(ms.stop); tok = ms.add(playto.FileSource(str(f), "video/webm"))
+        self.page = playto.PageSource([], f"http://127.0.0.1:{ms.port}/{tok}.webm"); self.cdp("Page.navigate", url=f"http://127.0.0.1:{ms.port}/{ms.add(self.page)}")
+        self.until("typeof hud==='function'&&v.readyState>1"); self.js("v.muted=true;v.play()"); self.until("started&&!v.paused&&v.currentTime>0"); self.until(self.ON)
+
+    ON = "document.getElementById('n').classList.contains('on')&&document.getElementById('e').classList.contains('on')"
+
+    def clock_leaves(self): self.until(self.ON); self.until("!document.querySelector('.h.on')", 9)
+
+    def test_clock_leaves_when_the_tv_had_already_resumed_the_video(self):
+        self.page.send("pause"); self.until("hold&&v.paused"); self.js("v.play()"); self.until("!v.paused"); self.page.send("play"); self.until("!hold"); self.clock_leaves()
+
+    def test_clock_leaves_when_the_tv_does_not_tell_that_it_plays(self):
+        self.js("v.onplaying=null;0"); self.page.send("seek", 60); self.until("v.currentTime>=60"); self.clock_leaves()
+
+    def test_clock_stays_while_paused(self):
+        self.page.send("pause"); self.until("hold&&v.paused"); time.sleep(6); self.assertTrue(self.js(self.ON)); self.page.send("play"); self.until("!hold"); self.clock_leaves()
 
 
 class ElementumTest(PageTest):
