@@ -368,7 +368,7 @@ class PhoneDialog(QDialog):
             if link != self._shown_link: self._shown_link = link; m = qr_pixmap(link, 6 if self.screen().availableGeometry().height() > 850 else 5); self.qr.setPixmap(m); self.qr.setMinimumHeight(m.height())
             self.host.setText(link.split("?")[0])
             self.hint.setText(tr("The phone must be on the same Wi-Fi network as the computer.\nThe code contains the access key: do not share it.")
-                              + ("\n" + tr("The first time, the browser warns that the certificate is not trusted (it is the app's own): accept and continue.") if link.startswith("https") else "")
+                              + ("\n" + tr("The browser may warn that the certificate is not trusted (it is the app's own): accept and continue.") if link.startswith("https") else "")
                               + ("\n" + tr("On the iPhone, delete the icon of the home screen and add it again. On Android, open the code in the browser.") if self.fresh else "")
                               + ("\n" + tr("HTTPS unavailable right now: using the HTTP link.") if self.win.https_pref and not link.startswith("https") else ""))
         else:
@@ -885,7 +885,6 @@ class PlayWidget(QWidget):
         self.busy(False if on else False); self.go.setEnabled(on or self.win.wake.use); self.fbtn.setEnabled(on or self.win.wake.use)
         self.title.setText(st["title"] if act else tr("Nothing playing"))
         txt = {"LOADING": tr("Opening on the TV…"), "PLAYING": tr("Playing"), "PAUSED": tr("Paused"), "BUFFERING": tr("Loading…")}.get(st["state"], "") if act else ""
-        if act and st["kind"] == "youtube": txt = tr("Playing in the YouTube app of the TV (use the TV remote to pause or skip)")
         orig = ""
         if act and st.get("origin"):
             plug = (st.get("plugin") or "").strip()
