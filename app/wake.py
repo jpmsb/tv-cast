@@ -9,12 +9,17 @@ MAX = 50.0          # seconds that a request waits for the TV
 SETTLE = 5.0        # after turning on, the TV still opens what was there before
 AGAIN = 5.0         # between one signal and the next, while waiting
 QUIET = 600.0       # after the TV is turned off, opening the remote leaves it off
+TOLD = 120.0        # for how long the remote says that the TV did not turn on
+
+
+def failed_text() -> str: return tr("The TV did not turn on. Check in its settings whether it can be turned on over the network")
 
 
 class Waker:
     """`win` has the TV and its connection. Everything runs in the interface thread, except `need`, which blocks."""
     def __init__(self, win: Any):
         self.win = win; self.open = self.use = False; self.until = self.on_at = self.off_at = self.asked = self.tv_at = -1e9; self.leaving = False; self.n = 0
+        self.going = False; self.sent = self.failed_at = -1e9
 
     def waiting(self) -> bool: return time.monotonic() < self.until
 
@@ -22,14 +27,18 @@ class Waker:
         """Whether something was asked while the TV was off. It is what has to show up then, and not the choice for when the TV turns on."""
         return time.monotonic() - self.asked < MAX + SETTLE + 5
 
-    def connected(self) -> None: self.tv_at = time.monotonic(); self.leaving = False
+    def stage(self) -> str:
+        """What to show: "on" while the TV is turning on, "failed" for a while if it did not, otherwise empty."""
+        return "on" if self.going else "failed" if time.monotonic() - self.failed_at < TOLD else ""
+
+    def connected(self) -> None: self.tv_at = time.monotonic(); self.leaving = False; self.failed_at = -1e9
 
     def power(self, was_off: bool, state: str, leaving: bool) -> None:
         self.leaving = leaving; now = time.monotonic()
         if leaving: self.off_at = now
         elif state == "on" and was_off: self.on_at = now; self.off_at = -1e9
 
-    def turned_off(self) -> None: self.off_at = time.monotonic()
+    def turned_off(self) -> None: self.off_at = time.monotonic(); self.until = self.failed_at = -1e9; self.going = False
 
     def on(self) -> bool:
         """Whether the TV is connected and on. The connection also works for a while in standby."""
@@ -40,8 +49,23 @@ class Waker:
 
     def _start(self) -> str:
         e = self.win.send_wol()
-        if not e: self.until = time.monotonic() + MAX; self.win.reconnect_soon()
+        if not e: self.sent = time.monotonic(); self.until = self.sent + MAX; self.failed_at = -1e9; self.going = True; self.win.reconnect_soon(); self.win.wake_shown()
         return e
+
+    def _insist(self) -> None:
+        if not self.on() and time.monotonic() - self.sent > AGAIN: self.sent = time.monotonic(); self.win.send_wol()
+
+    def tick(self) -> bool:
+        """Follows the TV while it turns on. False when there is nothing left to follow."""
+        if not self.going: return False
+        if self.on() or not self.win._auto: self.going = False
+        elif not self.waiting(): self.going = False; self.failed_at = time.monotonic()
+        else: self._insist()
+        return self.going
+
+    def asked_on(self) -> str:
+        """Someone tapped the button that turns on the TV. The error, or empty if the signal went out."""
+        return "" if self.on() else self._start()
 
     def opened(self) -> bool:
         """The phone opened the remote. True if the TV is being turned on."""
@@ -59,10 +83,10 @@ class Waker:
         if not self.use or self.ready(): return None
         n, e = self.win.call_ui(self._ask)
         if e: return {"ok": False, "error": e}
-        end = time.monotonic() + MAX; sent = time.monotonic()
+        end = time.monotonic() + MAX
         while time.monotonic() < end:
             if n != self.n: return {"ok": False, "error": ""}
             if self.ready(): return None
-            if not self.on() and time.monotonic() - sent > AGAIN: self.win.send_wol(); sent = time.monotonic()
+            self._insist()
             time.sleep(0.2)
-        return {"ok": False, "error": tr("The TV did not turn on. Check in its settings whether it can be turned on over the network")}
+        return {"ok": False, "error": failed_text()}

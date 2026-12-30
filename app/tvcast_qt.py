@@ -1177,7 +1177,7 @@ class Win(QMainWindow):
         self._probe_n = 0; self._cast_live = False; self.cast_stopping = False; self.web = None
         self._recon = None; self._tv_power = None; self._tv_left = None; self._netlog = None
         self.onpower = ""; self.onpower_label = ""; self._tv_was_off = False; self._down_since = self._down_last = 0.0
-        self.files_pref = self.term_pref = False; self.phone = Phone(self); self.wake = wake.Waker(self); self._hdmi = tvcast.load_cfg().get("hdmi_pc") is True
+        self.files_pref = self.term_pref = False; self.phone = Phone(self); self.wake = wake.Waker(self); self._wake_t = QTimer(self); self._wake_t.setInterval(1000); self._wake_t.timeout.connect(self._wake_tick); self._hdmi = tvcast.load_cfg().get("hdmi_pc") is True
         self.pc_pref = False; self.pc = pcremote.PcControl(lambda: ui(self._pc_changed)); self.pwatch = pwfocus.PasswordWatch(); self.pw_pref = self.a11y_mine = False; self.pcask = None
         self._port = (0.0, None); self._scr_lock = threading.Lock(); self._desk = False; self._desk_t = 0.0; self._media_app = ""; self._desk_prev = str(tvcast.load_cfg().get("pc_prim") or "")
         self.pc.tv_out = lambda: (self.tv_port() or ("", 0))[0]; self.pc.tv_on = lambda: bool(self.tv) and self.on_pc_screen(); self.pc_favs = None
@@ -1473,9 +1473,11 @@ class Win(QMainWindow):
 
     # ================= state and connection =================
     def set_state(self, st, text):
+        waking = st == "err" and self.wake.stage() == "on"
+        if waking: text = tr("Turning on the TV…")
         if st != "busy" and (st, text) == (self.state, self.status.text()): return
         self.state = st; self.status.setText(text); self.status.setToolTip(text)
-        self.dot.setStyleSheet(f"color:{COLORS[st]};font-size:14px"); self.busybar.setVisible(st == "busy")
+        self.dot.setStyleSheet(f"color:{COLORS['busy' if waking else st]};font-size:14px"); self.busybar.setVisible(waking or st == "busy")
         self.conn.setText({"ok": tr("Disconnect"), "busy": tr("Cancel")}.get(st, tr("Connect")))
         self.refresh_tray(); self._web_changed(); self._upd_status()
         if getattr(self, "playtab", None): self.playtab.refresh()
@@ -1525,7 +1527,7 @@ class Win(QMainWindow):
 
     def on_connect(self, *_):
         if self.state == "ok": return self.disconnect()
-        if self.state == "busy": self._busy = False; self._gen += 1; self._retry.stop(); return self.set_state("idle", tr("Canceled"))
+        if self.state == "busy": self.wake.going = False; self._busy = False; self._gen += 1; self._retry.stop(); return self.set_state("idle", tr("Canceled"))
         self.start_connect(True)
 
     _gen = 0
@@ -1674,6 +1676,18 @@ class Win(QMainWindow):
     def reconnect_soon(self):
         self._auto = True; self._retry_n = 0
         if self.state in ("err", "idle"): self._retry.start(2000)
+
+    def wake_shown(self):
+        """The TV started to turn on: the window and the phone show it until it connects or gives up."""
+        self._wake_t.start()
+        if self.state in ("err", "idle"): self.set_state("err", "")
+        self._web_changed()
+
+    def _wake_tick(self):
+        if self.wake.tick(): return
+        self._wake_t.stop()
+        if self.state == "err": self.set_state("err", wake.failed_text() if self.wake.stage() == "failed" else tr("TV not found on the network"))
+        self._web_changed()
 
     def when_tv(self, fn):
         """Runs fn once the TV is on, turning it on if that was allowed."""
@@ -1954,15 +1968,9 @@ class Win(QMainWindow):
         except OSError: return tr("No network right now")
 
     def wol(self):
-        m = tvcast.load_cfg().get("mac") or mac_of(self.ip.text().strip())
-        if not m: return self.say_toast(tr("The MAC of the TV is unknown (connect once with it turned on)"))
-        try:
-            for _ in range(3): wake_on_lan(m)
-            err = ""; self.say_toast(tr("Wake-on-LAN sent to {mac}", mac=m))
-        except OSError: err = tr("No network right now"); self.say_toast(err)
-        self._auto = True; self._retry_n = 0
-        if self.state in ("err", "idle"): self._retry.start(8000)  # gives the TV time to turn on, then connects by itself
-        return err
+        on = self.wake.on(); e = self.wake.asked_on(); self.say_toast(e or (tr("The TV is on") if on else tr("Turning on the TV…")))
+        if e: self.reconnect_soon()          # the TV may be turned on some other way
+        return e
 
     def on_preset(self, i):
         _n, w, k, f = PRESETS[i]; self.width.setCurrentIndex(w); self.kbps.setValue(k); self.fps.setValue(f)
