@@ -176,10 +176,10 @@ class CallTest(unittest.TestCase):
 
 class WakeTest(unittest.TestCase):
     def test_no_network_warns_and_still_reconnects(self):
-        w = mock.Mock(state="err"); w.wol = lambda: qt.Win.wol(w); action = Phone(w).action
+        w = mock.Mock(state="err", tv=None, _tv_power=None); w.wake = qt.wake.Waker(w); w.wol = lambda: qt.Win.wol(w); w.send_wol = lambda: qt.Win.send_wol(w); action = Phone(w).action
         with mock.patch.object(qt.tvcast, "load_cfg", return_value={"mac": "00:11:22:33:44:55"}), mock.patch.object(qt, "wake_on_lan", side_effect=OSError(101, "unreachable")) as wake:
-            r = action({"do": "power", "what": "wol"}); self.assertEqual(r, {"ok": False, "error": "No network right now"}); w.say_toast.assert_called_once_with("No network right now"); w._retry.start.assert_called_once_with(8000)
-            wake.side_effect = None; self.assertEqual(action({"do": "power", "what": "wol"}), {"ok": True})
+            r = action({"do": "power", "what": "wol"}); self.assertEqual(r, {"ok": False, "error": "No network right now"}); w.say_toast.assert_called_once_with("No network right now"); w.reconnect_soon.assert_called_once_with(); self.assertEqual(w.wake.stage(), "")
+            wake.side_effect = None; self.assertEqual(action({"do": "power", "what": "wol"}), {"ok": True}); self.assertEqual(w.wake.stage(), "on")
 
 
 class LanguageTest(unittest.TestCase):
