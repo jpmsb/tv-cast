@@ -116,7 +116,7 @@ html.lock{overflow:hidden}
 .sdl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px}.sdl button{padding:0;min-height:48px}
 .now{position:fixed;z-index:7;left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));bottom:calc(var(--nav) + 6px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto;display:flex;align-items:center;gap:6px;padding:4px 6px 4px 16px;border-radius:16px;background:var(--bg1);box-shadow:0 0 0 1px var(--line),0 6px 22px rgba(0,0,0,.25);overflow:hidden}
 .now .t{flex:1;min-width:0;background:none;padding:4px 0;text-align:left;color:var(--fg)}.now .t div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:15px}.now .t div:last-child{font-size:12.5px;color:var(--soft);font-weight:400}.now>button:not(.t){flex:none;width:48px;height:48px;padding:0;background:none}.now i{position:absolute;left:0;bottom:0;height:3px;background:var(--ac)}
-.off{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.off>div{flex:1 1 100%;font-size:15px}.off div span{color:var(--soft);font-size:14px}.off button,.off button.primary{flex:1 1 110px;width:auto;min-height:46px;font-size:16px}body.notv #rcsec{opacity:.4}
+.off{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.off>div{flex:1 1 100%;font-size:15px}.off .kpb{margin:4px 0 6px}.off div span{color:var(--soft);font-size:14px}.off button,.off button.primary{flex:1 1 110px;width:auto;min-height:46px;font-size:16px}body.notv #rcsec{opacity:.4}
 .chip{display:flex;width:100%;align-items:center;gap:9px;justify-content:center;margin-bottom:12px;background:var(--ac);color:var(--ach);font-weight:600}.chip .ic{margin:0}
 .nets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px}.net{border-radius:16px;background:var(--card);padding:12px}
 .net .nh{display:flex;align-items:center;gap:10px;margin-bottom:4px}.net .nh .ic{margin:0;flex:none;width:24px;height:24px}.net .nh div{min-width:0}.net .nh b{display:block;font-size:16px}.net small{display:block;font-size:13px;color:var(--soft)}
@@ -253,7 +253,7 @@ body.typing nav,body.typing .now,body.typing .fbar{display:none}
     <button class="t" id="h-net" aria-haspopup="dialog" title="See the addresses of the TV and the computer"><b>LG TV<i></i></b><span class="st"><span class="dot" id="dot"></span><span id="status" role="status"><span>Connecting…</span></span></span></button>
     <button id="conn">Connect</button><button id="h-vd" class="hide" aria-label="Volume down"></button><button id="h-vu" class="hide" aria-label="Volume up"></button><button id="h-set" class="hide" aria-label="Settings"></button><button id="h-pw" aria-label="Turn on, turn off and connect"></button>
   </header>
-  <div class="glass sec off hide" id="offcard"><div><b>The TV is not connected</b><br><span id="offtxt">Turn on the TV and tap Connect.</span></div><button id="off-wol">Turn on the TV</button><button id="off-conn" class="primary">Connect</button></div>
+  <div class="glass sec off hide" id="offcard" role="status"><div><b id="offhd">The TV is not connected</b><br><span id="offtxt">Turn on the TV and tap Connect.</span></div><div class="kpb ind hide" id="off-bar"><i></i></div><button id="off-wol">Turn on the TV</button><button id="off-conn" class="primary">Connect</button></div>
   <button class="chip hide" id="kbchip"></button>
   <div class="seg hide" id="ctlseg" role="group" aria-label="Way of controlling"><button id="t-ctl">Buttons</button><button id="t-tv">Touchpad</button><button id="t-pc">Computer</button></div>
   <div class="tvrow hide" id="tvrow"><span class="lx" role="status"><small id="tvrow-s">On the TV now</small><b id="tvrow-t"></b></span><button id="tvrow-b"></button></div>
@@ -569,11 +569,12 @@ function hold(b,fn,rep){
 let offT=0,offTo=0;
 function offLbl(){offT=0;clearTimeout(offTo);$("#pw-off span span").textContent=tr("Turn off the TV")}
 function offSure(){const n=Date.now();if(offT){if(n-offT<400)return false;offLbl();return true}buzz();offT=n;$("#pw-off span span").textContent=tr("Tap again to turn off the TV");offTo=setTimeout(offLbl,5000);return false}
-document.querySelectorAll("[data-do]").forEach(b=>b.onclick=()=>{if(b.dataset.do==="off"&&!offSure())return;sheetClose("#pw-sheet");act({do:"power",what:b.dataset.do}).then(j=>{if(j.ok&&b.dataset.do.startsWith("screen"))pwSet(b.dataset.do==="screen_off");if(j.ok&&b.dataset.do==="wol")toast(tr("Turning on the TV… It takes a few seconds"))})});
+document.querySelectorAll("[data-do]").forEach(b=>b.onclick=()=>{if(b.dataset.do==="off"&&!offSure())return;sheetClose("#pw-sheet");act({do:"power",what:b.dataset.do}).then(j=>{if(j.ok&&b.dataset.do.startsWith("screen"))pwSet(b.dataset.do==="screen_off");})});
+$("#pw-on").onclick=async()=>{if(wkOn())return;buzz();sheetClose("#pw-sheet");wkTap=true;wkDraw();const j=await act({do:"power",what:"wol"});if(j.ok){wkSay();setTimeout(()=>{wkTap=false;wkDraw()},1500)}else{wkTap=false;wkDraw()}};
 for(const [id,ic,a,b] of [["pw-on","power",tr("Turn on the TV"),tr("Works with the TV in standby")],["pw-off","power",tr("Turn off the TV"),""],["pw-dark","moon",tr("Turn off the screen only"),tr("The sound goes on")],["pw-light","sun",tr("Turn on the screen"),tr("The TV is on, with only the screen off")],["pw-conn","link",tr("Disconnect"),tr("Only the app; the TV stays on")]])$("#"+id).innerHTML=icon(ic)+`<span><span>${a}</span>${b?`<small>${b}</small>`:""}</span>`;
 // TV screen: one tap turns it off or on. The state comes from the TV, which also turns the screen on by itself when a remote key is pressed
 let pwOk=false,pwS="",pwN=0,pwT=0;
-function pwDraw(){const dark=pwS==="Screen Off",b=$("#scr-tg"),ok=!!S&&S.state==="ok",k=dark+""+ok;$("#pw-dark").classList.toggle("hide",!ok||dark);$("#pw-light").classList.toggle("hide",!ok||!dark);$("#pw-on").classList.toggle("hide",ok&&["Active","Screen Off","Screen Saver"].includes(pwS));
+function pwDraw(){const dark=pwS==="Screen Off",b=$("#scr-tg"),ok=!!S&&S.state==="ok",k=dark+""+ok;$("#pw-dark").classList.toggle("hide",!ok||dark);$("#pw-light").classList.toggle("hide",!ok||!dark);const go=wkOn(),P=$("#pw-on");P.classList.toggle("hide",ok&&["Active","Screen Off","Screen Saver"].includes(pwS));P.disabled=go;P.querySelector("span span").textContent=go?tr("Turning on…"):tr("Turn on the TV");
  if(b._k===k)return;b._k=k;b.classList.toggle("on",dark);b.setAttribute("aria-pressed",dark);b.innerHTML=icon(dark?"sun":"moon")+"<span></span>";b.lastChild.textContent=dark?tr("Screen on"):tr("Screen off")}
 async function pwRead(){if(document.hidden||!S||S.state!=="ok")return;const n=++pwN;try{const r=await fetch("/api/info?n="+Date.now(),{headers:AUTH,cache:"no-store"}),d=await r.json();if(n===pwN&&d.ok&&d.power){pwS=d.power;pwDraw()}}catch(_){}}
 const pwSoon=ms=>{clearTimeout(pwT);pwT=setTimeout(pwRead,ms)};
@@ -603,8 +604,9 @@ for(const [i,f] of [["#sh-kb","#kb"],["#sh-link","#play-url"],["#sh-url","#url"]
 function offShow(){const off=!!S&&S.state!=="ok"&&(tab==="ctl"||tab==="apps"||tab==="mouse"&&mTo==="tv"),up=!!S&&S.state==="ok",c=tab==="ctl"||tab==="mouse";
  $("#ctlseg").classList.toggle("hide",!c);for(const [i,on] of [["#t-ctl",tab==="ctl"],["#t-tv",tab==="mouse"&&mTo==="tv"],["#t-pc",tab==="mouse"&&mTo==="pc"]]){$(i).classList.toggle("on",on);$(i).setAttribute("aria-pressed",on)}
  slide($("#ctlseg"),0,0);
- document.body.classList.toggle("pcmode",mTo==="pc");document.body.classList.toggle("notv",off);for(const i of["#h-vd","#h-vu"])$(i).classList.toggle("hide",!up||tab==="ctl");$("#h-set").classList.toggle("hide",tab==="set");$("#conn").classList.toggle("hide",up||off||!S);
- tvRow();$("#offcard").classList.toggle("hide",!off);if(off){const b=S.state==="busy";$("#offtxt").textContent=b?tr("Searching for the TV on the network…"):tr("If it is off, tap Turn on the TV and wait a few seconds.");$("#off-conn").textContent=b?tr("Cancel"):tr("Connect")}}
+ document.body.classList.toggle("pcmode",mTo==="pc");document.body.classList.toggle("notv",off);for(const i of["#h-vd","#h-vu"])$(i).classList.toggle("hide",!up||tab==="ctl");$("#h-set").classList.toggle("hide",tab==="set");$("#conn").classList.toggle("hide",up||off||!S||wkOn());
+ tvRow();$("#offcard").classList.toggle("hide",!off);if(off){const go=wkOn(),no=!go&&S.wake&&S.wake.now==="failed",b=S.state==="busy";$("#offhd").textContent=go?tr("Turning on the TV…"):no?tr("The TV did not turn on"):tr("The TV is not connected");$("#off-bar").classList.toggle("hide",!go);for(const i of["#off-wol","#off-conn"])$(i).classList.toggle("hide",go);$("#off-wol").textContent=no?tr("Try again"):tr("Turn on the TV");
+  $("#offtxt").textContent=go?tr("It takes a few seconds, and the remote connects by itself."):no&&!b?tr("Check in the TV settings whether it can be turned on over the network."):b?tr("Searching for the TV on the network…"):tr("If it is off, tap Turn on the TV and wait a few seconds.");$("#off-conn").textContent=b?tr("Cancel"):tr("Connect")}}
 $("#msgb").onclick=()=>{const v=$("#msg").value.trim();if(v)act({do:"toast",text:v}).then(j=>{if(j.ok){$("#msg").value="";toast(tr("Message sent"));sheetClose("#sh-msg")}})};
 $("#urlb").onclick=()=>{const v=$("#url").value.trim();if(v)act({do:"url",url:v}).then(j=>{if(j.ok){toast(tr("Open on the TV"));sheetClose("#sh-url")}})};
 $("#msg").onkeydown=e=>{if(e.key==="Enter")$("#msgb").click()};$("#url").onkeydown=e=>{if(e.key==="Enter")$("#urlb").click()};
@@ -614,9 +616,14 @@ async function inputGo(i){buzz();if(i.on||(await act({do:"input",id:i.id})).ok)s
 $("#conn").onclick=()=>act({do:S&&S.state==="ok"?"disconnect":"connect"});
 $("#go").onclick=()=>act({do:"cast",on:!(S&&S.cast.running)});$("#cast-stop").onclick=()=>act({do:"cast",on:false});
 $("#q").oninput=render_apps;
-let wkT=0,wkIn=false;
+let wkT=0,wkIn=false,wkTap=false,wkWas=false;
+// the TV is turning on: from the tap until it connects or gives up
+function wkOn(){return wkTap||!!S&&!!S.wake&&S.wake.now==="on"}
+function wkDraw(){if(S)apply(S)}
+function wkSay(){if($("#offcard").classList.contains("hide"))toast(tr("Turning on the TV… It takes a few seconds"))}
+function wkEnd(){const on=wkOn();if(wkWas&&!on){if(S.wake.now==="failed"){if($("#offcard").classList.contains("hide"))toast(tr("The TV did not turn on"))}else if(S.state==="ok")toast(tr("The TV is on"))}wkWas=!!S.wake&&S.wake.now==="on"}
 function wkState(w){if(!w)return;if(Date.now()>wkT){$("#wk-open").checked=w.open;$("#wk-use").checked=w.use}
- if(!wkIn){wkIn=true;if(w.open)act({do:"wake"}).then(j=>{if(j.sent)toast(tr("Turning on the TV… It takes a few seconds"))})}}
+ if(!wkIn){wkIn=true;if(w.open)act({do:"wake"}).then(j=>{if(j.sent)wkSay()})}}
 for(const k of["open","use"])$("#wk-"+k).onchange=async e=>{const on=e.target.checked;buzz();wkT=Date.now()+1500;const j=await act({do:"wakeset",[k]:on});if(!j.ok){wkT=0;e.target.checked=!on}};
 $("#onpow").onchange=e=>act({do:"onpower",value:e.target.value});
 let onKey="";
@@ -1197,8 +1204,8 @@ function applyTheme(t){if(!t)return;const k=JSON.stringify(t);if(k===themeKey)re
 function apply(s){S=s;applyTheme(s.theme);netDraw();const ok=s.state==="ok";
  try{const e=s.err||{n:0};if(errSeen===null)errSeen=e.n;else if(e.n!==errSeen){errSeen=e.n;if(e.msg)toast(e.msg)}
 }catch(_){}
- $("#dot").className="dot "+({ok:"ok",err:"err",busy:"busy"}[s.state]||"");if(ok)stSet((s.fg&&s.fg.title)||tr("Connected")," · "+(s.mute?tr("muted"):tr("vol. {n}",{n:s.volume})));else stSet(s.status);
- $("#conn").textContent=s.state==="busy"?tr("Cancel"):tr("Connect");for(const i of["#pw-conn","#pw-off"])$(i).classList.toggle("hide",!ok);if(ok&&!pwOk){pwOk=true;pwSoon(200)}else if(!ok){pwOk=false;pwS=""}pwDraw();offShow();nowBar();
+ const go=wkOn();$("#dot").className="dot "+(go?"busy":{ok:"ok",err:"err",busy:"busy"}[s.state]||"");if(go)stSet(tr("Turning on the TV…"));else if(ok)stSet((s.fg&&s.fg.title)||tr("Connected")," · "+(s.mute?tr("muted"):tr("vol. {n}",{n:s.volume})));else stSet(s.status);
+ $("#conn").textContent=s.state==="busy"?tr("Cancel"):tr("Connect");for(const i of["#pw-conn","#pw-off"])$(i).classList.toggle("hide",!ok);if(ok&&!pwOk){pwOk=true;pwSoon(200)}else if(!ok){pwOk=false;pwS=""}pwDraw();offShow();wkEnd();nowBar();
  const o=s.options;if(!$("#s-transp"))build(o);
  if(Date.now()-editing>1200){for(const [k] of FIELDS)$("#s-"+k).value=s.settings[k];}
  for(const k of["kbps","fps","custom"]){const e=$("#s-"+k),v=s.settings[k];if(k==="custom"){$("#customw").classList.toggle("hide",s.settings.mon!==1);if(v&&![...e.options].some(x=>x.value===v))e.add(new Option(v,v))}if(document.activeElement!==e)e.value=v}
