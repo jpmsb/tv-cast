@@ -11,7 +11,7 @@ import webui
 
 class CertificateTest(unittest.TestCase):
     def setUp(self):
-        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); p = mock.patch.object(webui, "TLS_DIR", Path(d.name) / "tls"); p.start(); self.addCleanup(p.stop)
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); p = mock.patch.object(webui, "TLS_DIR", Path(d.name) / "tls"); p.start(); self.addCleanup(p.stop); p = mock.patch.object(webui, "TLS_PORT", 18890); p.start(); self.addCleanup(p.stop)
 
     def names(self, port):
         pem = ssl.get_server_certificate(("127.0.0.1", port), timeout=5); return subprocess.run(["openssl", "x509", "-noout", "-ext", "subjectAltName"], input=pem, capture_output=True, text=True).stdout
