@@ -7,6 +7,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
 import webui
+webui.TLS_PORT = 18890       # not the ports of the app, which may be in use on this computer
 
 STATE = {"state": "ok", "status": "Connected", "ip": "10.0.0.9", "pc_net": [], "volume": 9, "mute": False, "inputs": [{"id": "HDMI_1", "label": "HDMI 1"}], "apps": [], "fg": {"id": "x", "title": "X"},
          "err": {"n": 0, "msg": ""}, "kb": {"focus": False, "type": ""}, "yt": False, "theme": {"key": "auto", "auto": True, "dark": True, "ac": "#3daee9", "ach": "#fcfcfc", "veil": "#12141c", "opacity": 94},
