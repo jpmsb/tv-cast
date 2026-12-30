@@ -1488,11 +1488,11 @@ class Win(QMainWindow):
 
     # ================= state and connection =================
     def set_state(self, st, text):
-        waking = st == "err" and self.wake.stage() == "on"
+        off = st == "ok" and self.wake.standby(); waking = (st == "err" or off) and self.wake.stage() == "on"
         if waking: text = tr("Turning on the TV…")
         if st != "busy" and (st, text) == (self.state, self.status.text()): return
         self.state = st; self.status.setText(text); self.status.setToolTip(text)
-        self.dot.setStyleSheet(f"color:{COLORS['busy' if waking else st]};font-size:14px"); self.busybar.setVisible(waking or st == "busy")
+        self.dot.setStyleSheet(f"color:{COLORS['busy' if waking else 'idle' if off else st]};font-size:14px"); self.busybar.setVisible(waking or st == "busy")
         self.conn.setText({"ok": tr("Disconnect"), "busy": tr("Cancel")}.get(st, tr("Connect")))
         self.refresh_tray(); self._web_changed(); self._upd_status()
         if getattr(self, "playtab", None): self.playtab.refresh()
@@ -1527,7 +1527,7 @@ class Win(QMainWindow):
             t["qr"] = m.addAction(tr("Phone…")); t["qr"].triggered.connect(self.open_phone)
             t["link"] = m.addAction(tr("Copy the phone link")); t["link"].triggered.connect(self.copy_web_link)
             m.addSeparator(); m.addAction(tr("Exit")).triggered.connect(self.quit_app)
-        t = self._tm; on = bool(self.tv)
+        t = self._tm; on = bool(self.tv) and not self.wake.standby()
         t["st"].setText(f"● {self.status.text()}"); t["cast"].setText(tr("Stop casting") if self.casting() else tr("Start casting"))
         for a in t["qm"] + [t["off"], t["kb"], t["ms"]]: a.setEnabled(on)
         t["scr"].setText(tr("Back to the media on the TV") if on and self.on_pc_screen() else tr("Use the computer on the TV (HDMI)")); t["scr"].setEnabled(on or self.wake.use)
@@ -1602,12 +1602,12 @@ class Win(QMainWindow):
 
     def _connected(self, gen, tv, ip):
         if gen != self._gen: tv.close(); return
-        self._busy = False; self._retry_n = 0; self._auto = True; self.tv = tv
+        self._busy = False; self._retry_n = 0; self._auto = True; self.tv = tv; self._tv_power = None; self.wake.connected()       # before showing the state, or the one of the last connection would count
         self.ip.setText(ip); self.set_state("ok", tr("Connected"))
-        self.fg = None; self.fg_seen = False; self._probe_n = 0; self._tv_power = None
+        self.fg = None; self.fg_seen = False; self._probe_n = 0
         if getattr(self, "_lost_t", None) and self._lost_t.isActive(): self._lost_t.stop()  # it came back fast, so no warning
         else: self.notify(tr("TV connected"), ip)
-        self._down_since = self._down_last = 0.0; self.wake.connected()
+        self._down_since = self._down_last = 0.0
         def keep():  # outside the interface thread
             tvcast.save_cfg(ip=ip); m = mac_of(ip)
             if m: tvcast.save_cfg(mac=m)
@@ -1673,13 +1673,21 @@ class Win(QMainWindow):
         if now - self._down_since >= 30: self._tv_was_off = True
 
     def _on_power(self, state, leaving):
-        self._tv_power = state; self.wake.power(self._tv_was_off, state, leaving)
+        was, before = self.wake.standby(), self._tv_power; self._tv_power = state; self.wake.power(self._tv_was_off, state, leaving)
+        if self.wake.standby() != was: self.show_power()
+        if state == "off" != before: self.player.reset()           # a video on hold does not wait forever
+        elif before == "off" != state: self.player.tv_back()
         if leaving:
             self._tv_was_off = True
             if self._desk: bg(self._desk_off)
         elif state == "on" and self._tv_was_off:
             self._tv_was_off = False; tv = self.tv
             if self.onpower and not self.wake.for_someone(): QTimer.singleShot(5000, lambda: self._apply_onpower(tv))   # waits for the TV to finish opening what was there before
+
+    def show_power(self):
+        """The TV can turn off and stay connected: the window, the tray and the phone show it as off."""
+        if self.state != "ok": return
+        failed = self.wake.stage() == "failed"; self.set_state("ok", (wake.failed_text() if failed else tr("The TV is off")) if self.wake.standby() else tr("Connected"))
 
     # ================= turning on the TV by itself =================
     def set_wake(self, **kw):
@@ -1696,13 +1704,14 @@ class Win(QMainWindow):
         """The TV started to turn on: the window and the phone show it until it connects or gives up."""
         self._wake_t.start()
         if self.state in ("err", "idle"): self.set_state("err", "")
-        self._web_changed()
+        self.show_power(); self._web_changed()
 
     def _wake_tick(self):
         if self.wake.tick(): return
         self._wake_t.stop()
+        if self.wake.stage() == "failed": QTimer.singleShot(int(wake.TOLD * 1000) + 500, lambda: (self.show_power(), self._web_changed()))
         if self.state == "err": self.set_state("err", wake.failed_text() if self.wake.stage() == "failed" else tr("TV not found on the network"))
-        self._web_changed()
+        self.show_power(); self._web_changed()
 
     def when_tv(self, fn):
         """Runs fn once the TV is on, turning it on if that was allowed."""
@@ -1742,7 +1751,7 @@ class Win(QMainWindow):
     def screen_state(self):
         """For the interfaces: whether the cable is connected, whether the TV shows the computer, and what comes back when switching to the media."""
         a = self._media_app
-        return {"pc": bool(self.tv_port()) or self._hdmi and self.wake.use and not self.tv, "on": bool(self.tv) and self.on_pc_screen(), "back": self.app_title(a) if a and self.brand.kind(a) != "browser" else ""}
+        return {"pc": bool(self.tv_port()) or self._hdmi and self.wake.use and (not self.tv or self.wake.standby()), "on": bool(self.tv) and not self.wake.standby() and self.on_pc_screen(), "back": self.app_title(a) if a and self.brand.kind(a) != "browser" else ""}
 
     def keep_media(self):
         """Notes the app on the TV, to go back to it after the computer."""
@@ -1809,7 +1818,7 @@ class Win(QMainWindow):
 
     def toggle_screen(self):
         def work():
-            r = self.screen_action("media" if self.on_pc_screen() else "pc")
+            r = self.screen_action("media" if self.screen_state()["on"] else "pc")
             if not r["ok"]: ui(self.say_toast, r["error"])
         bg(work)
 
@@ -1884,6 +1893,7 @@ class Win(QMainWindow):
         """Status line at the top of the Remote tab: app in the foreground and volume."""
         if getattr(self, "ctl_stat", None) is None: return
         if not self.tv: self.ctl_stat.setText(tr("Not connected to the TV")); return
+        if self.wake.standby(): self.ctl_stat.setText(tr("The TV is off")); return
         t = [self.fg["title"]] if self.fg else []
         t.append(tr("Volume {n} (muted)", n=self.vol.value()) if self.mute.isChecked() else tr("Volume {n}", n=self.vol.value()))
         self.ctl_stat.setText(tr("On the TV: {name}", name=" · ".join(t)))
