@@ -36,6 +36,10 @@ class Phone:
 
     def new_key(self) -> None: self.pc_key = secrets.token_urlsafe(24); tvcast.save_cfg(pc_key=self.pc_key)
 
+    def forget(self, key: str) -> None:
+        """Another computer key: requests and download links of the phones that had the old one end too."""
+        self.pc_key = key; self.gate = pcremote.PairGate(); self.files.drop_tickets()
+
     # ---- state, in the interface thread
     def snapshot(self) -> dict:
         w = self.win; port = w.tv_port(); mine = w.brand.input_of(port[1]) if port else ""; n = w.brand.port_of(w.fg["id"]) if w.fg else 0; now = w.brand.input_of(n) if n else ""
@@ -46,7 +50,7 @@ class Phone:
                 "airrx": w.airrx_state(), "elem": w.elem_state(), "screen": w.screen_state(), "wake": {"open": w.wake.open, "use": w.wake.use, "now": w.wake.stage()}, "down_tv": w.player.down_tv if koditv.available() else None,
                 "onpower": {"value": w.onpower, "options": w.onpower_options()},
                 "pc": {"enabled": w.pc_pref, "ready": w.pc.ready, "info": w.pc_status(), "term": w.term_pref}, "files": {"enabled": w.files_pref},
-                "cast": {"running": w.casting(), "stopping": w.cast_stopping, "info": w.cast_info.text()}, "settings": w.cast_settings(), "options": w.cast_options()}
+                "cast": {"running": w.casting(), "stopping": w.cast_stopping, "live": w._cast_live, "info": w.cast_info.text()}, "settings": w.cast_settings(), "options": w.cast_options()}
 
     def net(self) -> list[dict]:
         """Addresses of this computer on the local network: [{ip, kind, tv}], where `tv` marks the one that talks to the TV. Read again every 5 s."""
@@ -88,7 +92,7 @@ class Phone:
         if do == "connect":
             if w.state != "busy": w.start_connect(True)
         elif do == "disconnect":
-            if w.state == "ok": w.disconnect()
+            if w.state in ("ok", "busy"): w.on_connect()        # the same button of the window: leaves the TV or stops looking for it
         elif do == "airrx":
             if d.get("cmd") == "disconnect": w.rxtab.disconnect_all()
             elif not isinstance(d.get("on"), bool): return fail(tr("invalid request"))
@@ -245,7 +249,7 @@ class Phone:
     # ---- the computer itself
     def pc_action(self, d: dict) -> dict:
         w = self.win; do = d.get("do")
-        if not w.pc_pref: return fail(tr("Turn it on in the computer app: Connect the phone › Allow controlling this computer"))
+        if not w.pc_pref: return fail(tr("Turn it on in the computer app: Phone › Allow controlling this computer"))
         if not d.get("_secure"): return fail(tr("The computer control only works through the HTTPS link"))
         if not d.get("_pc"): return {**fail(tr("This phone is not authorized: tap Authorize this phone")), "auth": False}
         if not w.web: return fail(tr("phone access turned off"))
@@ -272,7 +276,7 @@ class Phone:
 
     def _pc_term(self, d: dict) -> dict:
         w, t, op = self.win, self.term, d.get("op")
-        if not self.term_on(): return {**fail(tr("Turn it on in the computer app: Connect the phone › Allow the terminal")), "off": True}
+        if not self.term_on(): return {**fail(tr("Turn it on in the computer app: Phone › Allow the terminal")), "off": True}
         size = [d.get(k) for k in ("cols", "rows")]
         if op in ("open", "size") and not all(type(x) is int for x in size): return fail(tr("invalid request"))
         if op == "open":
@@ -313,7 +317,7 @@ class Phone:
         w = self.win
         if not d.get("_secure"): return fail(tr("The computer control only works through the HTTPS link"))
         if d.get("check"): return {"ok": True, "auth": bool(d.get("_pc"))}
-        if not (w.pc_pref or w.files_pref): return fail(tr("Turn it on in the computer app: Connect the phone › Allow controlling this computer"))
+        if not (w.pc_pref or w.files_pref): return fail(tr("Turn it on in the computer app: Phone › Allow controlling this computer"))
         if "id" in d:
             st = self.gate.status(d["id"], d["_ip"])
             return {"ok": True, "st": st, "pk": self.pc_key} if st == "ok" else {"ok": True, "st": st}
@@ -327,7 +331,7 @@ class Phone:
 
     def files_gate(self, secure: Any, auth: Any) -> dict | None:
         """None if this phone may use the files, otherwise what to tell it."""
-        if not self.files_on(): return {"error": tr("Turn it on in the computer app: Connect the phone › Allow opening and organizing files"), "off": True}
+        if not self.files_on(): return {"error": tr("Turn it on in the computer app: Phone › Allow opening and organizing files"), "off": True}
         if not secure: return {"error": tr("The files of the computer only open through the HTTPS link")}
         return None if auth else {"error": tr("This phone is not authorized"), "auth": False}
 
