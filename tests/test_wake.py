@@ -13,6 +13,7 @@ class Win:
     def call_ui(self, f): return f()
     def send_wol(self): self.sent += 1; return self.err
     def reconnect_soon(self): pass
+    def wake_shown(self): pass
     def just_lost(self): return False
 
 
@@ -36,6 +37,11 @@ class WakeTest(unittest.TestCase):
 
     def test_a_connected_tv_may_be_in_standby(self):
         self.turn_on(); self.w._tv_power = "off"; self.assertFalse(self.k.on()); self.w._tv_power = "other"; self.assertTrue(self.k.on()); self.k.power(False, "on", True); self.assertFalse(self.k.on())
+
+    def test_the_button_shows_what_happens(self):
+        self.k.use = False; self.assertEqual((self.k.asked_on(), self.k.stage()), ("", "on")); time.sleep(.4); self.assertTrue(self.k.tick()); self.assertEqual(self.w.sent, 2)
+        time.sleep(1); self.assertFalse(self.k.tick()); self.assertEqual(self.k.stage(), "failed"); self.k.asked_on(); self.assertEqual(self.k.stage(), "on"); self.turn_on(); self.assertFalse(self.k.tick()); self.assertEqual(self.k.stage(), "")
+        self.k.power(False, "on", True); self.w.err = "no MAC"; self.assertEqual((self.k.asked_on(), self.k.stage()), ("no MAC", ""))
 
     def test_opening_the_remote(self):
         self.assertTrue(self.k.opened()); self.k.turned_off(); self.assertFalse(self.k.opened()); self.k.off_at = -1e9; self.w._auto = False; self.assertFalse(self.k.opened())
