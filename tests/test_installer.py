@@ -98,6 +98,15 @@ class InstallerTest(unittest.TestCase):
         with mock.patch.object(ins, "runs", lambda f: "airplay-rx" not in str(f)): self.go()
         self.assertEqual(self.built, []); self.assertFalse((self.target / "airplay-rx/uxplay").exists()); self.assertTrue((self.target / "airplay/doubletake").exists())
 
+    def test_update_takes_the_program_of_the_new_package(self):
+        f = self.src / "rtc/tvcast-rtc"; f.write_text("first"); (self.src / "rtc/tvcast-rtc.sources").write_text(ins.sources(self.src, "rtc")); self.go(); f.write_text("rebuilt"); self.go(); self.assertEqual((self.target / "rtc/tvcast-rtc").read_text(), "rebuilt"); self.assertEqual(self.built, [])
+
+    def test_check_never_asks_or_installs(self):
+        self.args = argparse.Namespace(yes=False, check=True)
+        with mock.patch.object(ins, "check", return_value=False), mock.patch.object(ins, "ask", side_effect=AssertionError): self.assertEqual(self.go(), 1)
+        with mock.patch.object(ins, "ask", side_effect=AssertionError): self.assertEqual(self.go(), 0)
+        self.assertEqual(self.files(), set())
+
     def test_failure_opens_the_app_again(self):
         self.go(); ins.subprocess.Popen.reset_mock()
         with mock.patch.object(ins, "running", return_value=[(1, Path("x"))]), mock.patch.object(ins, "stop", return_value=True), mock.patch.object(ins, "copy", side_effect=OSError("full")): self.assertRaises(OSError, self.go)
@@ -115,7 +124,13 @@ class InstallerTest(unittest.TestCase):
         for ident, like, start in (("opensuse-tumbleweed", "opensuse suse", "sudo zypper install python3-PyQt6"), ("fedora", "", "sudo dnf install python3-pyqt6"), ("ubuntu", "debian", "sudo apt install python3-pyqt6"), ("arch", "", "sudo pacman -Syu --needed python-pyqt6"), ("other", "", "")):
             with mock.patch.object(ins.Path, "read_text", lambda s, *a, **k: f'ID="{ident}"\nID_LIKE="{like}"\n' if str(s) == "/etc/os-release" else real(s, *a, **k)):
                 with mock.patch.object(ins, "python", return_value=True), mock.patch.object(ins, "typelib", return_value=True), mock.patch.object(ins, "element", return_value=True), mock.patch.object(ins, "ffmpeg", return_value=True): p = ins.needs()
-                self.assertTrue(ins.get([x[4] for x in p]).startswith(start), ident)
+                with mock.patch.object(ins, "pick", lambda names: names): self.assertTrue(ins.get([x[4] for x in p]).startswith(start), ident)
+
+    def test_a_package_that_changed_name_does_not_spoil_the_command(self):
+        apt = lambda out: mock.patch.object(ins.subprocess, "run", return_value=mock.Mock(stdout=out))
+        with apt("Package: ffmpeg\n\nPackage: b\n"): self.assertEqual(ins.pick(["ffmpeg", "a|b", "c"]), ["ffmpeg", "b", "c"])
+        with apt(""): self.assertEqual(ins.pick(["a|b"]), ["a"])
+        with mock.patch.object(ins.subprocess, "run", side_effect=FileNotFoundError): self.assertEqual(ins.pick(["a|b"]), ["a"])
 
     def test_scripts(self):
         for f in ("install.sh", "uninstall.sh", "rtc/build.sh", "airplay/build.sh", "airplay-rx/build.sh"): self.assertTrue(os.access(ROOT / f, os.X_OK), f); self.assertEqual(os.system(f"sh -n '{ROOT / f}'"), 0)
