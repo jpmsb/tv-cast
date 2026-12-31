@@ -102,6 +102,46 @@ def close(port=9090, wait=20):
         time.sleep(0.25)
     return tr("Kodi did not close. Check on the computer if it is waiting for an answer")
 
+def _ask(method, params, port):
+    """Answer of Kodi, or None."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), 3) as s:
+            s.settimeout(4); s.sendall(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()); return json.loads(s.recv(8192)).get("result")
+    except (OSError, ValueError, AttributeError): return None
+
+def picture(port=9090):
+    """How Kodi draws: "full", "window", "lost" when it no longer has a screen mode and stays black, or an empty text without an answer."""
+    r = _ask("XBMC.GetInfoLabels", {"labels": ["System.ScreenResolution"]}, port); t = str(r.get("System.ScreenResolution") or "") if isinstance(r, dict) else ""
+    hz = re.search(r"@\s*([\d.,]+)\s*Hz", t)
+    return ("lost" if not hz[1].strip("0.,") else "full") if hz else "window" if re.match(r"\d+x\d+", t) else ""
+
+def redraw(port=9090, wait=5.0, still=1.0):
+    """Leaves and enters full screen, which gives Kodi a screen mode again. Returns whether the picture came back.
+    Each step waits for Kodi to stay the same for `still` seconds: a second request in the middle of the change leaves it in a window."""
+    for _ in range(4):
+        _ask("Input.ExecuteAction", {"action": "togglefullscreen"}, port); last, since = "", 0.0; end = time.monotonic() + wait
+        while True:
+            now, t = picture(port), time.monotonic()
+            if now != last: last, since = now, t
+            if now in ("window", "full") and t - since >= still: break
+            if t > end: return False
+            time.sleep(still / 5)
+        if last == "full": return True
+    return False
+
+def keep_picture(live, playing, port=9090, pause=2.0, still=1.0):
+    """After a screen comes or goes: with another screen mode in use, Kodi 21 loses it and stays black until full screen starts again.
+    Looks for some seconds, and does nothing while something plays or if `live` says that the screens changed again. Returns whether it had to act."""
+    good = 0
+    while good < 3:
+        time.sleep(pause)
+        if not live() or age() is None: return False
+        if picture(port) != "lost": good += 1; continue
+        good = 0; r = _ask("XBMC.GetInfoBooleans", {"booleans": ["Player.HasMedia"]}, port)
+        if playing() or not isinstance(r, dict) or r.get("Player.HasMedia") is not False: time.sleep(pause * 5); continue
+        return redraw(port, still=still)
+    return False
+
 def virtual_on(): return bool(re.search(r"Output:\D*\d+\D*?" + PREFIX, re.sub(r"\x1b\[[0-9;]*m", "", _run("kscreen-doctor", "-o"))))
 
 def open_on_tv():
