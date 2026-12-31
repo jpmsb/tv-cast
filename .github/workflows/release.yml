@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build
-        run: docker run --rm -v "$PWD:/src" golang:1.25-bookworm /src/.github/release.sh "${GITHUB_REF_NAME#v}" /src/dist
+        run: docker run --rm -v "$PWD:/src" golang:1.26-bookworm /src/.github/release.sh "${GITHUB_REF_NAME#v}" /src/dist
       - uses: actions/upload-artifact@v7
         with:
           name: release
@@ -23,4 +23,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --draft --generate-notes --title "TV Cast ${GITHUB_REF_NAME#v}"
+        run: |
+          case "$GITHUB_REF_NAME" in *-*) PRE=--prerelease ;; esac
+          DRAFT=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2> /dev/null || true)
+          if [ "$DRAFT" = false ]; then echo "This version is already published." >&2; exit 1; fi
+          [ -n "$DRAFT" ] || gh release create "$GITHUB_REF_NAME" --draft --verify-tag $PRE --generate-notes --title "TV Cast ${GITHUB_REF_NAME#v}"
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
