@@ -47,7 +47,7 @@ class Phone:
                 "inputs": [{"id": d["id"], "label": tr("{name} (computer)", name=d["label"]) if d["id"] == mine else d["label"], "pc": d["id"] == mine, "on": d["id"] == now} for d in w.inputs],
                 "apps": [{"id": i, "title": w.launch[i], "icon": w._icon_ver.get(i, 0), "fav": i in w.fav, "rec": i in w.recent} for i in w.apps_order],
                 "fg": w.fg and {**w.fg, "kind": w.brand.kind(w.fg["id"])}, "err": {"n": w.err_seq, "msg": w.err_msg}, "kb": {"focus": False, "type": ""} if w.wake.standby() else w.kb, "yt": not w.wake.standby() and w.yt_mode(), "theme": w.theme_snapshot(), "https_port": w.web.sport if w.web else None,
-                "airrx": w.airrx_state(), "elem": w.elem_state(), "screen": w.screen_state(), "wake": {"open": w.wake.open, "use": w.wake.use, "now": w.wake.stage()}, "down_tv": w.player.down_tv if koditv.available() else None,
+                "airrx": w.airrx_state(), "elem": w.elem_state(), "screen": w.screen_state(), "pad": w.pad.state(), "wake": {"open": w.wake.open, "use": w.wake.use, "now": w.wake.stage()}, "down_tv": w.player.down_tv if koditv.available() else None,
                 "onpower": {"value": w.onpower, "options": w.onpower_options()},
                 "pc": {"enabled": w.pc_pref, "ready": w.pc.ready, "info": w.pc_status(), "term": w.term_pref}, "files": {"enabled": w.files_pref},
                 "cast": {"running": w.casting(), "stopping": w.cast_stopping, "live": w._cast_live, "info": w.cast_info.text()}, "settings": w.cast_settings(), "options": w.cast_options()}
@@ -108,6 +108,9 @@ class Phone:
             v = {k: d[k] for k in ("open", "use") if k in d}
             if not v or not all(isinstance(x, bool) for x in v.values()): return fail(tr("invalid request"))
             w.set_wake(**v)
+        elif do == "gamepad":
+            if not isinstance(d.get("on"), bool): return fail(tr("invalid request"))
+            w.set_gamepad(d["on"])
         elif do == "key":
             if d.get("name") not in KEYS: return fail(tr("invalid key"))
             w.key(d["name"])
@@ -256,6 +259,9 @@ class Phone:
         if do == "stat": return {"ok": True, "stat": self.stats.read()}
         if do == "bt": return self._pc_bt(d)
         if do == "term": return self._pc_term(d)
+        if do == "screens":
+            s = w.screens; cmd = d.get("cmd")
+            return s.state() if cmd is None else s.keep() if cmd == "keep" else s.undo() if cmd == "undo" else s.set(d.get("what"), d.get("value")) if cmd == "set" and isinstance(d.get("what"), str) else fail(tr("invalid request"))
         if not w.pc.ready: return fail(w.pc.error or tr("Allow the control in the KDE dialog, on the computer"))
         if do == "pwfocus": return w.pwatch.wait(d.get("was") is True, kind=d["kind"] if type(d.get("kind")) is int else None)
         if do == "pwdetect": return w.set_pwdetect(d.get("on") is True)
