@@ -7,7 +7,7 @@ from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, QSize,
 from PyQt6.QtGui import QColor, QIcon, QImage, QLinearGradient, QPainter, QPen, QPolygonF
 from PyQt6.QtNetwork import QAbstractSocket, QNetworkInterface
 
-import airkind, koditv, pcbt, pcfiles, pcremote, pcstat, pcterm, playto, tvcast
+import airkind, koditv, pcbt, pcclip, pcfiles, pcremote, pcstat, pcterm, playto, tvcast
 from i18n import tr
 from tv import KEYS, MEDIA
 
@@ -28,7 +28,7 @@ def encoded(image, kind: str, quality: int = -1) -> bytes:
 class Phone:
     def __init__(self, win):
         self.win = win; self.pc_key = ""; self.gate = pcremote.PairGate(); self.files = pcfiles.Files(play=self._play_file)
-        self.stats = pcstat.Stats(); self.term = pcterm.Terminal(); self.bt = pcbt.Bluetooth()
+        self.stats = pcstat.Stats(); self.term = pcterm.Terminal(); self.bt = pcbt.Bluetooth(); self.clip = pcclip.Clipboard()
         self._app_icon: dict[int, bytes] = {}; self._pc_icons: dict[str, bytes] = {}; self._net: tuple[float, str, list] = (-math.inf, "", [])
         self._app_lock = threading.Lock(); self._app_play: tuple[float, str, str, str] = (-math.inf, "", "", ""); self._air = airkind.AirKind()
 
@@ -265,6 +265,7 @@ class Phone:
             s = w.screens; cmd = d.get("cmd")
             return s.state() if cmd is None else s.keep() if cmd == "keep" else s.undo() if cmd == "undo" else s.set(d.get("what"), d.get("value")) if cmd == "set" and isinstance(d.get("what"), str) else fail(tr("invalid request"))
         if not w.pc.ready: return fail(w.pc.error or tr("Allow the control in the KDE dialog, on the computer"))
+        if do == "clip": return self._pc_clip(d)
         if do == "pwfocus": return w.pwatch.wait(d.get("was") is True, kind=d["kind"] if type(d.get("kind")) is int else None)
         if do == "pwdetect": return w.set_pwdetect(d.get("on") is True)
         if do == "appfav": return self._pc_fav(d.get("id"), d.get("on") is True)
@@ -279,6 +280,22 @@ class Phone:
             return {"ok": True, **r} if r else fail(tr("Bluetooth did not answer on the computer"))
         try: return {"ok": True} if self.bt.send(d) else fail(tr("Bluetooth did not answer on the computer"))
         except ValueError as e: return fail(tr("invalid value: {name}", name=e))
+
+    def _pc_clip(self, d: dict) -> dict:
+        """Text that goes from the phone to the computer, or back, by the clipboard."""
+        def press(name):
+            if name == "copy":                      # never Ctrl+C without knowing where it goes
+                app = self.win.pc.active()
+                if app is None: raise OSError(self.win.pc.error or tr("The computer did not answer"))
+                if pcclip.terminal(app) == "old": return
+            r = self.win.pc.handle({"do": "key", "name": name})
+            if not r["ok"]: raise OSError(r["error"])
+        try:
+            if d.get("op") == "paste": self.clip.paste(d.get("text"), press); return {"ok": True}
+            if d.get("op") == "copy": t, new = self.clip.copy(press); return {"ok": True, "text": t, "new": new}
+        except OSError as e: return fail(e)
+        except ValueError as e: return fail(tr("invalid value: {name}", name=e))
+        return fail(tr("invalid request"))
 
     def term_on(self) -> bool: return self.win.pc_pref and self.win.term_pref and bool(self.win.web)
 
