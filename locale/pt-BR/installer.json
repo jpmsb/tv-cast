@@ -14,7 +14,7 @@
  "Remove TV Cast from {path}?": "Remover o TV Cast de {path}?",
  "Remove the TV Cast add-on from Kodi?": "Remover o add-on do TV Cast do Kodi?",
  "Start TV Cast with the computer, hidden in the tray?": "Iniciar o TV Cast com o computador, oculto na bandeja?",
- "TV Cast did not close. Close it and try again.": "O TV Cast não fechou. Feche-o e tente de novo.",
+ "TV Cast did not close. Close it and try again.": "O TV Cast não fechou. Feche-o e tente novamente.",
  "TV Cast goes to {path}. Nothing is changed in the system, and the root password is never asked.": "O TV Cast vai para {path}. Nada é alterado no sistema, e a senha de root nunca é pedida.",
  "TV Cast is not installed in {path}": "O TV Cast não está instalado em {path}",
  "TV Cast is open from {path}. Close it and run this again.": "O TV Cast está aberto a partir de {path}. Feche-o e execute de novo.",
@@ -59,5 +59,5 @@
  "{path} already exists and was not made by this installer": "{path} já existe e não foi criado por este instalador",
  "{path} belongs to something else and was left alone": "{path} pertence a outra coisa e não foi alterado",
  "{path} is a link to another folder and was left alone": "{path} é um link para outra pasta e não foi alterado",
- "{path} is a link to another folder. Remove the link and try again.": "{path} é um link para outra pasta. Remova o link e tente de novo."
+ "{path} is a link to another folder. Remove the link and try again.": "{path} é um link para outra pasta. Remova o link e tente novamente."
 }
