@@ -109,8 +109,9 @@ class Phone:
             if not v or not all(isinstance(x, bool) for x in v.values()): return fail(tr("invalid request"))
             w.set_wake(**v)
         elif do == "gamepad":
-            if not isinstance(d.get("on"), bool): return fail(tr("invalid request"))
-            w.set_gamepad(d["on"])
+            if "on" not in d and "first" not in d or not all(isinstance(d.get(k, True), bool) for k in ("on", "first")): return fail(tr("invalid request"))
+            if "first" in d: w.set_gamepad_first(d["first"])
+            if "on" in d: w.set_gamepad(d["on"])
         elif do == "key":
             if d.get("name") not in KEYS: return fail(tr("invalid key"))
             w.key(d["name"])
