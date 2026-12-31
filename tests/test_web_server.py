@@ -2,9 +2,11 @@
 import os; os.environ["TVCAST_LANG"] = "en"      # the tests compare English texts
 import http.client, json, os, ssl, sys, unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from webcase import WebCase
+import webui
 
 
 class ServerTest(WebCase):
@@ -30,6 +32,10 @@ class ServerTest(WebCase):
     def test_ordinary_answers_keep_the_connection(self):
         c = http.client.HTTPSConnection("127.0.0.1", self.web.sport, timeout=5, context=ssl._create_unverified_context())
         for _ in range(2): r, _b = self.ask("GET", "/api/play", conn=c); self.assertEqual((r.status, r.getheader("Connection")), (200, None))
+
+    def test_an_updated_page_has_another_code(self):
+        web = self.tmp / "web"; web.mkdir(); (web / "index.html").write_text("<html><!--i18n--></html>"); p = mock.patch.object(webui, "WEB_DIR", web); p.start(); self.addCleanup(p.stop); code = lambda: json.loads(self.ask("GET", "/api/state")[1])["page"]
+        was = code(); self.assertIn(f'window.PAGE="{was}"', self.ask("GET", "/")[1].decode()); self.assertEqual(code(), was); (web / "index.html").write_text("<html><!--i18n-->new</html>"); self.assertNotEqual(code(), was)
 
     def test_wrong_key_has_a_code(self):
         r, b = self.ask("GET", "/api/state", Authorization="Bearer x"); self.assertEqual((r.status, json.loads(b)["code"]), (401, "bad_key"))
