@@ -50,6 +50,10 @@ class PageTest(WebCase):
             time.sleep(.1)
         self.fail("never true: " + code)
 
+    def no_poll(self):
+        """Waits for the question about the player that is on its way and stops the next ones: with nothing playing, the answer closes the sheets of the player."""
+        self.until("!plBusy&&(plBusy=true)")
+
     def test_failures_are_not_covered_by_success(self):
         self.core.reply = {"ok": False, "error": "refused"}; self.js("kodiCmd('to_kodi','done')"); self.assertEqual(self.js("$('#toast').textContent"), "refused")
         self.js("$('#play-sub').innerHTML='<option value=1>x</option>';$('#play-sub').onchange()"); self.assertEqual(self.js("$('#toast').textContent"), "refused")
@@ -64,7 +68,7 @@ class PageTest(WebCase):
         n = self.core.snapshots; self.js("window.old=mainEs;mainT=Date.now()-60000;0"); self.until("mainEs!==old&&Date.now()-mainT<9000"); time.sleep(.5); self.assertGreater(self.core.snapshots, n)
 
     def test_reconnects_once_after_the_server_comes_back(self):
-        self.js("mainEs.onerror()"); self.assertTrue(self.js("mainEs===null&&$('#dot').className.includes('err')")); self.until("!!mainEs&&!$('#dot').className.includes('err')", 6)
+        self.assertTrue(self.js("mainEs.onerror();mainEs===null&&$('#dot').className.includes('err')")); self.until("!!mainEs&&!$('#dot').className.includes('err')", 6)
 
     def test_failed_list_request_is_tried_again(self):
         self.core.reply = {"ok": False}; self.js("kG='g';kSt={kind:'list',n:5,cur:0,btns:[]};kIt={};kAsk.clear();kDraw()"); time.sleep(.3); w = lambda: sum(c.get("cmd") == "want" for c in self.core.calls); self.assertEqual(w(), 1); time.sleep(3.3); self.assertEqual(w(), 2)
@@ -263,9 +267,9 @@ class PageTest(WebCase):
 
     def test_an_app_being_opened_says_so_until_the_tv_shows_it(self):
         self.js("document.querySelector('nav button[data-tab=apps]').click();window.L=['p','q'].map(id=>({id,title:id}));apply({...S,apps:L})"); n = "[...document.querySelectorAll('#apps .app span')].map(e=>e.textContent)"
-        self.js("document.querySelectorAll('#apps .app')[1].click();apply({...S,apps:[L[1],L[0]]});document.querySelectorAll('#apps .app')[0].click()"); self.assertEqual(self.js(n), ["Opening…", "p"]); time.sleep(.3); self.assertEqual(sum(c.get("do") == "launch" for c in self.core.calls), 1)
+        self.assertEqual(self.js("document.querySelectorAll('#apps .app')[1].click();apply({...S,apps:[L[1],L[0]]});document.querySelectorAll('#apps .app')[0].click();" + n), ["Opening…", "p"]); time.sleep(.3); self.assertEqual(sum(c.get("do") == "launch" for c in self.core.calls), 1)
         self.js("apply({...S,fg:{id:'q',title:'q'}})"); self.assertEqual(self.js(n), ["q", "p"])
-        self.js("const b=()=>document.querySelector('#apps .fg').click();b();b()"); self.assertEqual(self.js(n)[0], "Opening…"); time.sleep(.3); self.assertEqual(self.js(n)[0], "q"); self.assertEqual(sum(c.get("do") == "launch" for c in self.core.calls), 2)
+        self.assertEqual(self.js("(()=>{const b=()=>document.querySelector('#apps .fg').click();b();b();return " + n + "})()")[0], "Opening…"); time.sleep(.3); self.assertEqual(self.js(n)[0], "q"); self.assertEqual(sum(c.get("do") == "launch" for c in self.core.calls), 2)
 
     def test_a_dead_connection_is_replaced_when_the_page_comes_back(self):
         self.js("window.old=mainEs;mainT=Date.now()-20000;document.dispatchEvent(new Event('visibilitychange'))"); self.assertTrue(self.js("mainEs!==old")); self.until("mainN>1", 3)
@@ -308,14 +312,14 @@ class PageTest(WebCase):
 
     def test_the_back_arrow_only_leads_to_where_the_person_came_from(self):
         st = "[Object.keys(sheetEl).join(),!$(Object.keys(sheetEl)[0]+' .bk').classList.contains('hide')]"; tap = lambda q: self.js(f"$('{q}').click()"); steps = self.js("history.length")
-        self.js("plRender=()=>{};sheetOpen('#sh-sub')"); self.assertEqual(self.js(st), ["#sh-sub", False]); self.js("sheetClose('#sh-sub')"); time.sleep(.3); tap("#h-net"); self.assertEqual(self.js(st), ["#net-sheet", False]); tap("#net-scr"); self.assertEqual(self.js(st), ["#sh-scr", True])
+        self.no_poll(); self.js("sheetOpen('#sh-sub')"); self.assertEqual(self.js(st), ["#sh-sub", False]); self.js("sheetClose('#sh-sub')"); time.sleep(.3); tap("#h-net"); self.assertEqual(self.js(st), ["#net-sheet", False]); tap("#net-scr"); self.assertEqual(self.js(st), ["#sh-scr", True])
         tap("#sh-scr .bk"); self.assertEqual(self.js(st), ["#net-sheet", False]); tap("#net-scr"); tap("#sh-scr .x"); time.sleep(.3); self.assertEqual(self.js("[Object.keys(sheetEl).length,history.state&&history.state.sheet||'']"), [0, ""]); self.assertLessEqual(self.js("history.length"), steps + 1)
 
     def test_renaming_can_go_back_to_the_card_of_the_file(self):
         self.files(); self.js("$('.frow').click()"); self.until("!!sheetEl['#sh-file']"); self.js("fAskName('Rename','a.txt','Save',()=>0)"); self.js("$('#sh-fname .bk').click()"); self.assertTrue(self.js("!!sheetEl['#sh-file']&&fCurI&&fCurI.n==='a.txt'")); self.js("sheetClose('#sh-file')"); self.assertIsNone(self.js("fCurI"))
 
-    def test_a_sheet_that_ended_is_not_a_way_back(self):          # without plRender, which closes the sheet if the first answer about the player arrives now
-        self.js("plRender=()=>{};sheetOpen('#sh-kplay');sheetOpen('#sh-sub')"); self.assertFalse(self.js("$('#sh-sub .bk').classList.contains('hide')")); self.js("sheetClose('#sh-kplay')"); self.assertTrue(self.js("$('#sh-sub .bk').classList.contains('hide')&&!!sheetEl['#sh-sub']"))
+    def test_a_sheet_that_ended_is_not_a_way_back(self):
+        self.no_poll(); self.js("sheetOpen('#sh-kplay');sheetOpen('#sh-sub')"); self.assertFalse(self.js("$('#sh-sub .bk').classList.contains('hide')")); self.js("sheetClose('#sh-kplay')"); self.assertTrue(self.js("$('#sh-sub .bk').classList.contains('hide')&&!!sheetEl['#sh-sub']"))
 
     def test_a_closed_sheet_goes_down_and_a_new_one_does_not_blink(self):
         c = lambda i: self.js(f"[...$('{i}').classList].filter(x=>['hide','out','sw'].includes(x))"); self.js("sheetOpen('#net-sheet')"); self.assertEqual(c("#net-sheet"), []); self.js("sheetOpen('#sh-scr')"); self.assertEqual([c("#net-sheet"), c("#sh-scr")], [["hide"], ["sw"]])
