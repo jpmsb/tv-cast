@@ -19,7 +19,7 @@ from i18n import tr, trn
 import tvcast, webui, ytkb, gshort, playto, airrecv, pcremote, pwfocus, netlog, pcscreen
 from entries import APP_ID, fix_autostart, install_launcher, set_autostart
 from qrcode_min import qr_matrix
-import elempatch, koditv, kodilink, kodiwidget, wake
+import elempatch, gamepad, koditv, kodilink, kodiwidget, wake
 from phone import Phone
 from tv import mac_of, my_ip, wake_on_lan
 from tv.webos import WebOS
@@ -1094,6 +1094,43 @@ class ScreenDialog(QDialog):
     def hideEvent(self, ev): self.gen += 1; self.live = False; self.livebtn.setChecked(False); super().hideEvent(ev)
 
 
+class ScreensDialog(QDialog):
+    """How the screens of the computer are used. Each change goes back by itself if nobody confirms it."""
+    def __init__(self, win):
+        super().__init__(win); self.win = win; self.setWindowTitle(tr("Screens")); self.setMinimumWidth(420); v = QVBoxLayout(self); v.setContentsMargins(18, 16, 18, 14); v.setSpacing(10); self.box = {}; f = QFormLayout(); self.end = 0.0
+        for k, name, items in (("use", tr("Use"), (("both", tr("Both screens")), ("tv", tr("TV only")), ("pc", tr("Computer only")))),
+                               ("side", tr("Position of the TV"), (("left", tr("On the left")), ("right", tr("On the right")), ("above", tr("Above the screen of the computer")), ("below", tr("Below the screen of the computer")))),
+                               ("main", tr("Main screen"), (("tv", "TV"), ("pc", tr("Computer")))), ("size", tr("Size of the items on the TV"), (("small", tr("Smaller")), ("normal", tr("Normal")), ("large", tr("Larger"))))):
+            c = self.box[k] = QComboBox()
+            for d, t in items: c.addItem(t, d)
+            c.activated.connect(lambda i, k=k, c=c: self.run(self.win.screens.set, k, c.itemData(i))); f.addRow(name, c)
+        v.addLayout(f); self.info = QLabel(); self.info.setObjectName("cap"); self.info.setWordWrap(True); self.info.setMinimumHeight(38); v.addWidget(self.info)
+        h = QHBoxLayout(); self.back = QPushButton(tr("Undo")); self.back.clicked.connect(lambda: self.run(self.win.screens.undo)); self.ok = QPushButton(tr("Keep")); self.ok.clicked.connect(lambda: self.run(self.win.screens.keep)); x = QPushButton(tr("Close")); x.clicked.connect(self.close)
+        for b in (self.back, self.ok, x): b.setAutoDefault(False); h.addWidget(b)
+        v.addLayout(h); self.t = QTimer(self); self.t.timeout.connect(self.tick); self.show_state({"tv": False, "left": 0}, tr("Reading…"))
+
+    def run(self, fn, *a):
+        for c in self.box.values(): c.setEnabled(False)
+        def work(): r = fn(*a); ui(self.show_state, r if r["ok"] else self.win.screens.state(), r.get("error", ""))
+        bg(work)
+
+    def show_state(self, s, text=""):
+        for k, c in self.box.items():
+            c.setEnabled(s["tv"] and (k == "use" and s["pc"] or k == "size" and s["use"] != "pc" or s["use"] == "both")); i = c.findData(s.get(k)) if s["tv"] else -1; c.setCurrentIndex(i)
+        self.end = time.monotonic() + s["left"] if s["left"] else 0.0; self.why = text + "\n" if text else ""; self.back.setVisible(bool(s["left"])); self.ok.setVisible(bool(s["left"]))
+        self.info.setText(text or ("" if s["tv"] else tr("Connect the computer to the TV with the HDMI cable")) or tr("While the TV shows the computer, it becomes the main screen by itself."))
+        if self.end: self.t.start(500); self.tick(); self.raise_()
+        else: self.t.stop()
+
+    def tick(self):
+        n = round(self.end - time.monotonic())
+        if n > 0: self.info.setText(self.why + tr("Keep it like this? It goes back by itself in {n} s", n=n))
+        else: self.t.stop()
+
+    def refresh(self): self.run(self.win.screens.state)
+    def showEvent(self, ev): super().showEvent(ev); self.refresh()
+
+
 class TvInfoDialog(QDialog):
     """What the TV lets us read, the sound output, and closing the app in the foreground."""
     def __init__(self, win):
@@ -1196,13 +1233,14 @@ class Win(QMainWindow):
         self.pc_pref = False; self.pc = pcremote.PcControl(lambda: ui(self._pc_changed)); self.pwatch = pwfocus.PasswordWatch(); self.pw_pref = self.a11y_mine = False; self.pcask = None
         self._port = (0.0, None); self._scr_lock = threading.Lock(); self._desk = False; self._desk_t = 0.0; self._media_app = ""; self._desk_prev = str(tvcast.load_cfg().get("pc_prim") or "")
         self.pc.tv_out = lambda: (self.tv_port() or ("", 0))[0]; self.pc.tv_on = lambda: bool(self.tv) and self.on_pc_screen(); self.pc_favs = None
+        self.screens = pcscreen.Screens(lambda: (self.tv_port() or ("", 0))[0], lambda: koditv.available() and koditv.age() is not None, lambda: ui(self._screens_changed), self._scr_lock); self.scrsdlg = None
         self.state = "idle"; self._busy = False; self._auto = True; self._retry_n = 0; self._quitting = False
         self._retry = QTimer(self); self._retry.setSingleShot(True); self._retry.timeout.connect(lambda: self.start_connect(False))
         self._voltimer = QTimer(self); self._voltimer.setSingleShot(True); self._voltimer.timeout.connect(self._send_vol)
         self._late = {}; self._latetimer = QTimer(self); self._latetimer.setSingleShot(True); self._latetimer.timeout.connect(self._save_late)
         cfg = tvcast.load_cfg(); g = cfg.get("gui", {})
         ms = g.get("mouse_sens"); self.mouse_sens = float(ms) if isinstance(ms, (int, float)) and not isinstance(ms, bool) and 0.5 <= ms <= 4 else 1.5
-        self.pump = PointerPump(self); self.pump.start(); self._play_init()
+        self.pump = PointerPump(self); self.pump.start(); self._play_init(); self.pad = gamepad.Remote(self, ui)
         self.ytin = YTInput(self)
         def screens(*_): self._port = (0.0, None); self._web_changed(); self.refresh_tray()          # HDMI cable plugged in or removed
         QGuiApplication.instance().screenAdded.connect(screens); QGuiApplication.instance().screenRemoved.connect(screens)
@@ -1241,6 +1279,9 @@ class Win(QMainWindow):
             d.setWindowFlags(Qt.WindowType.Widget); d.setMinimumWidth(0); d.setAutoFillBackground(False); d.setStyleSheet("QDialog { background: transparent; }")
             d.layout().setContentsMargins(2, 0, 2, 0)
             cap = QLabel(title); cap.setObjectName("cap"); kl.addWidget(cap); kl.addWidget(d, 1 if d is self.mousedlg else 0)
+        self.padon = QCheckBox(tr("Control the TV with a game controller")); self.padon.clicked.connect(self.set_gamepad); self.padinfo = QLabel(); self.padinfo.setObjectName("cap"); self.padinfo.setWordWrap(True); self.padinfo.setMinimumHeight(38)
+        self.padon.setToolTip(tr("Directional pad or left stick: arrows\nLower button: OK\nRight button: Back\nRight stick: cursor\nUpper triggers: volume\nLower triggers: rewind and forward\nMenu button: Menu\nCenter button: Home"))
+        kl.addWidget(self.padon); kl.addWidget(self.padinfo)
         self.km_tab = self.scrolled(km); self.tabs.addTab(self.km_tab, QIcon.fromTheme("input-keyboard"), tr("Keyboard/mouse"))
         self.airrx = airrecv.AirReceiver(lambda: ui(self._airrx_changed))
         self.rxtab = ReceiveWidget(self); self.tabs.addTab(self.scrolled(self.rxtab), QIcon.fromTheme("network-wireless"), tr("Receive"))
@@ -1403,7 +1444,8 @@ class Win(QMainWindow):
                         (tr("Turn off"), lambda: self.ask_tv("turn_off"))):
             x = QPushButton(lbl); x.clicked.connect(lambda _c=False, fn=fn: fn()); h.addWidget(x)
         for lbl, fn, tip in ((tr("See the TV…"), self.open_screen, tr("TV screenshot and live view")),
-                             (tr("Information…"), self.open_info, tr("TV data, sound output and closing the app in the foreground"))):
+                             (tr("Information…"), self.open_info, tr("TV data, sound output and closing the app in the foreground")),
+                             (tr("Screens…"), self.open_screens, tr("Position and use of the TV and of the screen of the computer"))):
             x = QPushButton(lbl); x.setToolTip(tip); x.clicked.connect(lambda _c=False, fn=fn: fn()); h.addWidget(x)
         v.addWidget(b)
 
@@ -1520,7 +1562,9 @@ class Win(QMainWindow):
             qm.addSeparator(); t["wol"] = qm.addAction(tr("Turn on the TV (Wake-on-LAN)")); t["wol"].triggered.connect(self.wol)
             t["off"] = qm.addAction(tr("Turn off the TV")); t["off"].triggered.connect(lambda: self.ask_tv("turn_off"))
             t["kb"] = m.addAction(tr("TV keyboard…")); t["kb"].triggered.connect(self.open_keyboard)
+            m.addAction(tr("Screens…")).triggered.connect(self.open_screens)
             t["ms"] = m.addAction(tr("TV mouse…")); t["ms"].triggered.connect(self.open_mouse)
+            t["pad"] = m.addAction(tr("Control the TV with a game controller")); t["pad"].setCheckable(True); t["pad"].triggered.connect(self.set_gamepad)
             if koditv.available(): t["kodi"] = m.addAction(tr("Open Kodi")); t["kodi"].triggered.connect(lambda: self.show_kodi(True))
             m.addAction(tr("Appearance…")).triggered.connect(self.open_appearance)
             t["conn"] = m.addAction(""); t["conn"].triggered.connect(self.on_connect)
@@ -1531,7 +1575,7 @@ class Win(QMainWindow):
         t["st"].setText(f"● {self.status.text()}"); t["cast"].setText(tr("Stop casting") if self.casting() else tr("Start casting"))
         for a in t["qm"] + [t["off"], t["kb"], t["ms"]]: a.setEnabled(on)
         t["scr"].setText(tr("Back to the media on the TV") if on and self.on_pc_screen() else tr("Use the computer on the TV (HDMI)")); t["scr"].setEnabled(on or self.wake.use)
-        t["wol"].setEnabled(not on)
+        t["wol"].setEnabled(not on); t["pad"].setChecked(self.pad.on)
         t["conn"].setText({"ok": tr("Disconnect from the TV"), "busy": tr("Cancel")}.get(self.state, tr("Connect to the TV")))
         for k in ("qr", "link"): t[k].setVisible(bool(self.web))
 
@@ -1694,6 +1738,18 @@ class Win(QMainWindow):
         for k, on in kw.items(): setattr(self.wake, k, bool(on))
         self.wkopen.setChecked(self.wake.open); self.wkuse.setChecked(self.wake.use); self._save(); self._web_changed(); self.refresh_tray(); self._play_changed()
 
+    # ================= game controller =================
+    def set_gamepad(self, on, save=True):
+        self.pad.set(bool(on))
+        if save: self._save()
+        self.pad_changed()
+
+    def pad_changed(self):
+        self.padon.setChecked(self.pad.on); self.padinfo.setText(self.pad.text()); self.refresh_tray(); self._web_changed()
+
+    def pad_wake(self):
+        if not self.wake.going and (e := self.wake.asked_on()): self.say_toast(e)
+
     def just_lost(self): t = getattr(self, "_lost_t", None); return bool(t and t.isActive())
 
     def reconnect_soon(self):
@@ -1777,7 +1833,7 @@ class Win(QMainWindow):
                 _, e = tv.sync(tv.launch, a); return {"ok": not e, "error": str(e or "")}
             port = self.tv_port()
             if not port: return {"ok": False, "error": tr("Connect the computer to the TV with the HDMI cable")}
-            if not pcscreen.enabled(port[0]): return {"ok": False, "error": tr("The TV screen is turned off in the display settings of the computer")}
+            if not pcscreen.enabled(port[0]): return {"ok": False, "error": tr("The computer is not using the TV as a screen. Change it in Screens")}
             if not self.on_pc_screen():
                 self.keep_media(); self.player.park()
                 _, e = tv.sync(tv.set_input, tv.input_of(port[1]))
@@ -1796,6 +1852,7 @@ class Win(QMainWindow):
             if old and old != out:
                 tvcast.save_cfg(pc_prim=old); self._desk_prev = old
                 if not pcscreen.set_primary(out): tvcast.save_cfg(pc_prim=""); self._desk_prev = ""
+                else: self.screens.main_is(out)
             self._desk = True
 
     def _desk_enter(self):
@@ -1809,6 +1866,7 @@ class Win(QMainWindow):
         with self._scr_lock:
             if since is not None and (self.on_pc_screen() or self._desk_t != since): return
             was, self._desk = self._desk, False; old = self._desk_prev
+            if old: self.screens.main_is(old)
             if old and pcscreen.set_primary(old): self._desk_prev = ""; tvcast.save_cfg(pc_prim="")         # if it fails, the next switch or the next start tries again
             if was and self.pc.ready: time.sleep(0.4); self.pc.screen("leave")          # the taskbar must already be in place, or the windows go under it
 
@@ -2035,6 +2093,7 @@ class Win(QMainWindow):
         try:
             self.onpower, self.onpower_label = str(d.get("onpower") or ""), str(d.get("onpower_label") or ""); self.fill_onpower()
             self.wake.open, self.wake.use = d.get("wake_open") is True, d.get("wake_use") is True; self.wkopen.setChecked(self.wake.open); self.wkuse.setChecked(self.wake.use)
+            self.set_gamepad(d.get("gamepad") is True, False)
             self.pc_pref = d.get("pcctl") is True; f = d.get("pcfavs"); self.pc_favs = [i for i in f if isinstance(i, str)][:24] if isinstance(f, list) else None; self.pw_pref = d.get("pwdetect") is True; self.a11y_mine = d.get("a11y_mine") is True; self.files_pref = d.get("files") is True; self.term_pref = d.get("term") is True
             d = migrate_source(d)
             if d.get("encv") != 2: d = {**d, "enc": 1}   # the GPU became the default
@@ -2062,7 +2121,7 @@ class Win(QMainWindow):
     def _save(self):
         # Mirroring asked by the phone changes these controls for a while. What the user chose is what gets saved.
         mon, custom, transp, audio, enc = getattr(self, "_mirror_prev", None) or (self.mon.currentIndex(), self.custom.currentText(), self.transp.currentIndex(), self.audio.isChecked(), self.encsel.currentIndex())
-        tvcast.save_cfg(gui={"srcv": 2, "encv": 2, "pcctl": self.pc_pref, "pcfavs": self.pc_favs, "pwdetect": self.pw_pref, "a11y_mine": self.a11y_mine, "files": self.files_pref, "term": self.term_pref, "onpower": self.onpower, "onpower_label": self.onpower_label, "wake_open": self.wake.open, "wake_use": self.wake.use, "mon": mon, "custom": custom, "preset": self.preset.currentIndex(),
+        tvcast.save_cfg(gui={"srcv": 2, "encv": 2, "pcctl": self.pc_pref, "pcfavs": self.pc_favs, "pwdetect": self.pw_pref, "a11y_mine": self.a11y_mine, "files": self.files_pref, "term": self.term_pref, "onpower": self.onpower, "onpower_label": self.onpower_label, "wake_open": self.wake.open, "wake_use": self.wake.use, "gamepad": self.pad.on, "mon": mon, "custom": custom, "preset": self.preset.currentIndex(),
                              "width": self.width.currentIndex(), "kbps": self.kbps.value(), "fps": self.fps.value(),
                              "audio": audio, "transp": transp, "enc": enc,
                              "split": self.split.isChecked(), "abr": self.abr.isChecked(), "autostart": self.autostart.isChecked(),
@@ -2517,6 +2576,13 @@ class Win(QMainWindow):
         if self.scrdlg is None: self.scrdlg = ScreenDialog(self)
         self.scrdlg.show(); self.scrdlg.raise_(); self.scrdlg.activateWindow()
 
+    def open_screens(self):
+        if self.scrsdlg is None: self.scrsdlg = ScreensDialog(self)
+        self.scrsdlg.show(); self.scrsdlg.raise_(); self.scrsdlg.activateWindow()
+
+    def _screens_changed(self):
+        if self.scrsdlg and self.scrsdlg.isVisible(): self.scrsdlg.refresh()
+
     def open_info(self):
         if self.infodlg is None: self.infodlg = TvInfoDialog(self)
         self.infodlg.show(); self.infodlg.raise_(); self.infodlg.activateWindow()
@@ -2619,6 +2685,7 @@ class Win(QMainWindow):
         self.phone.files.stop()
         try: self.airrx.stop(wait=True)
         except Exception: pass
+        if self.screens.before: self.screens.undo()
         if self._desk or self._desk_prev:
             try: self._desk_off()
             except Exception: pass
@@ -2630,7 +2697,7 @@ class Win(QMainWindow):
             except subprocess.TimeoutExpired: self.cast.kill()
         if self.web: self.web.stop(); self.web = None
         self.pc.stop(); self.pwatch.stop(); self.phone.bt.stop(); self.phone.term.close()
-        self.pump.close()
+        self.pump.close(); self.pad.pads.stop()
         if self.tv: self.tv.on_close = None; self.tv.close()
         if self.tray: self.tray.hide()
 
