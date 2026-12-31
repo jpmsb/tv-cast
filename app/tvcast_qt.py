@@ -1155,7 +1155,7 @@ class TvInfoDialog(QDialog):
         self.txt.setText(tr("Reading from the TV…"))
         def run():
             try: d = self.win.tv_info()
-            except Exception as e: return ui(self.txt.setText, tr("Could not read: {error}", error=str(e)[:80]))
+            except Exception: return ui(self.txt.setText, tr("The TV did not answer. Try again.") if self.win.tv else tr("The information appears when the TV is on and connected."))
             ui(self._fill, d)
         bg(run)
 
