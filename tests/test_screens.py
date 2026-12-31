@@ -1,12 +1,12 @@
 """How the screens of the computer are arranged. The system is a stand-in that understands the settings of kscreen-doctor."""
 import os; os.environ["TVCAST_LANG"] = "en"      # the tests compare English texts
-import copy, sys, threading, time, unittest
+import copy, json, socketserver, sys, threading, time, unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
-import pcscreen as ps
+import koditv, pcscreen as ps
 
 TV, PC = "HDMI-A-1", "eDP-1"
 
@@ -120,6 +120,48 @@ class ScreensTest(unittest.TestCase):
         err = lambda *a: self.s.set(*a).get("error"); self.assertEqual(err("side", "up"), "invalid request"); self.assertEqual(err("x", "tv"), "invalid request"); self.kodi = True; self.assertIn("Kodi", err("use", "tv")); self.kodi = False; self.assertEqual(self.sys.calls, 0); self.assertIsNone(err("side", "left")); self.assertEqual(self.sys.calls, 0)
         self.sys.deaf = True; self.assertEqual(err("side", "right"), "The system did not accept this change"); self.assertEqual(self.s.state()["left"], 0); self.sys.deaf = False; self.s.set("use", "pc"); self.assertEqual(err("size", "large"), "Use both screens first"); self.s.undo()
         del self.sys.outs[PC]; self.assertEqual(err("use", "pc"), "The TV is the only screen of the computer"); self.tv = ""; self.assertIn("HDMI", err("side", "right")); self.assertFalse(self.s.state()["tv"])
+
+
+class KodiPictureTest(unittest.TestCase):
+    """A stand-in for Kodi that answers what the real one does when a screen comes back."""
+    FULL, LOST, WINDOW = "1366x768 @ 60.01 Hz - Tela Cheia", "1280x720 @ 0.00 Hz - Tela Cheia", "1366x696 - Janela"
+
+    def setUp(self):
+        self.now, self.media, self.deaf, self.late, self.toggles = self.LOST, False, False, False, 0; test = self
+        class Kodi(socketserver.BaseRequestHandler):
+            def handle(self): d = json.loads(self.request.recv(8192)); self.request.sendall(json.dumps({"id": 1, "result": test.answer(d["method"])}).encode())
+        self.srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Kodi); self.srv.daemon_threads = True; threading.Thread(target=self.srv.serve_forever, args=(.05,), daemon=True).start(); self.port = self.srv.server_address[1]
+        self.addCleanup(self.srv.server_close); self.addCleanup(self.srv.shutdown); p = mock.patch.object(koditv, "age", lambda: 9.0); p.start(); self.addCleanup(p.stop)
+
+    def answer(self, method):
+        if method == "XBMC.GetInfoLabels": return {"System.ScreenResolution": self.now}
+        if method == "XBMC.GetInfoBooleans": return {"Player.HasMedia": self.media}
+        self.toggles += 1
+        if self.late: threading.Timer(.05, lambda: setattr(self, "now", self.WINDOW)).start(); self.late = False; self.now = self.FULL; return "OK"
+        if not self.deaf: self.now = self.FULL if self.now == self.WINDOW else self.WINDOW
+        return "OK"
+
+    def keep(self, live=lambda: True, playing=lambda: False): return koditv.keep_picture(live, playing, self.port, .02, .1)
+
+    def test_lost_picture_comes_back(self): self.assertTrue(self.keep()); self.assertEqual((self.now, self.toggles), (self.FULL, 2))
+
+    def test_does_not_trust_a_change_in_progress(self): self.late = True; self.assertTrue(self.keep()); self.assertEqual((self.now, self.toggles), (self.FULL, 2))
+
+    def test_good_picture_is_left_alone(self):
+        for self.now in (self.FULL, self.WINDOW, "", "1366x768 @ 59,94 Hz - Tela Cheia"): self.assertFalse(self.keep())
+        self.assertEqual(self.toggles, 0); self.now = "1280x720 @ 0,00 Hz - Tela Cheia"; self.assertEqual(koditv.picture(self.port), "lost")
+
+    def test_waits_while_something_plays(self):
+        tv = [True, True, False]; self.media = True; t = threading.Timer(.3, lambda: setattr(self, "media", False)); t.start(); self.addCleanup(t.cancel)
+        start = time.monotonic(); self.assertTrue(self.keep()); self.assertGreater(time.monotonic() - start, .25); self.assertEqual(self.toggles, 2)
+        self.now = self.LOST; self.assertTrue(self.keep(playing=lambda: tv.pop(0))); self.assertEqual((tv, self.toggles), ([], 4))
+
+    def test_does_nothing_without_kodi_or_after_another_change(self):
+        self.assertFalse(self.keep(live=lambda: False))
+        with mock.patch.object(koditv, "age", lambda: None): self.assertFalse(self.keep())
+        self.assertEqual(self.toggles, 0); self.srv.shutdown(); self.srv.server_close(); self.assertFalse(self.keep())
+
+    def test_gives_up_if_kodi_does_not_obey(self): self.deaf = True; self.assertFalse(koditv.redraw(self.port, .2, .1)); self.assertEqual(self.toggles, 1)
 
 
 if __name__ == "__main__": unittest.main()
