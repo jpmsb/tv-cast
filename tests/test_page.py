@@ -1,5 +1,5 @@
 """The phone page in a real browser. Needs Google Chrome or Chromium."""
-import base64, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest, urllib.request
+import base64, faulthandler, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest, urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -13,23 +13,30 @@ CHROME = next(filter(None, map(shutil.which, ("google-chrome", "google-chrome-st
 
 @unittest.skipUnless(CHROME, "no Chrome")
 class PageTest(WebCase):
+    def close(self):
+        self.b.terminate()
+        try: self.b.wait(10)
+        except subprocess.TimeoutExpired: self.b.kill(); self.b.wait(10)
+
     def setUp(self):
+        faulthandler.dump_traceback_later(180, exit=True, file=sys.__stderr__); self.addCleanup(faulthandler.cancel_dump_traceback_later)          # a test that hangs says where instead of holding the CI for hours
         super().setUp(); prof = self.tmp / "chrome"
         self.b = subprocess.Popen([CHROME, "--headless=new", "--remote-debugging-port=0", "--remote-allow-origins=*", f"--user-data-dir={prof}", "--no-first-run", "--disable-gpu", "--window-size=390,844", "about:blank"], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-        self.addCleanup(self.b.wait); self.addCleanup(self.b.terminate); f = prof / "DevToolsActivePort"
+        self.addCleanup(self.close); f = prof / "DevToolsActivePort"
         for _ in range(200):
             if f.exists() and f.read_text().count("\n"): break
             time.sleep(.05)
-        port = int(f.read_text().split()[0]); t = next(x for x in json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json")) if x["type"] == "page")
+        port = int(f.read_text().split()[0]); t = next(x for x in json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=15)) if x["type"] == "page")
         self.ws = WS("127.0.0.1", port, t["webSocketDebuggerUrl"].split(str(port), 1)[1]); self.ws.s.settimeout(15); self.n = 0; self.addCleanup(self.ws.kill); self.cdp("Runtime.enable")
         self.cdp("Page.navigate", url=f"http://127.0.0.1:{self.web.port}/?t={self.TOKEN}"); self.until("document.readyState==='complete'&&typeof S!=='undefined'&&!!S&&S.state==='ok'")
 
     def cdp(self, method, **p):
-        self.n += 1; self.ws.send({"id": self.n, "method": method, "params": p})
-        while True:
+        self.n += 1; self.ws.send({"id": self.n, "method": method, "params": p}); end = time.monotonic() + 60
+        while time.monotonic() < end:
             r = self.ws.recv()
             if r.get("method") == "Runtime.exceptionThrown": self.fail(r["params"]["exceptionDetails"].get("exception", {}).get("description", "page error"))
             if r.get("id") == self.n: return r.get("result", {})
+        self.fail("no answer from the browser: " + method)
 
     def js(self, code):
         r = self.cdp("Runtime.evaluate", expression=code, awaitPromise=True, returnByValue=True)
@@ -486,7 +493,7 @@ class PcKeyboardTest(PageTest):
         self.js("$('#pc-mods').children[0].click();window.k=$('#pc-keys').children[1];k.dispatchEvent(new PointerEvent('pointerdown',{button:0}));k.dispatchEvent(new PointerEvent('pointercancel'))"); time.sleep(.6); self.assertEqual(self.keys(), []); self.assertEqual(self.js("pcMods().join()"), "ctrl"); self.js("k.click()"); self.assertEqual(self.keys(), [("backspace", ["ctrl"])])
 
     def test_held_key_keeps_its_modifiers(self):
-        self.js("$('#pc-mods').children[0].click();window.k=$('#pc-keys').children[7];k.dispatchEvent(new PointerEvent('pointerdown',{button:0}))"); time.sleep(.7); self.js("k.dispatchEvent(new PointerEvent('pointerup'));k.click()"); r = self.keys(); self.assertGreater(len(r), 2); self.assertEqual(set(map(str, r)), {"('right', ['ctrl'])"})
+        self.js("$('#pc-mods').children[0].click();window.k=$('#pc-keys').children[7];k.dispatchEvent(new PointerEvent('pointerdown',{button:0}))"); [time.sleep(.1) for _ in range(60) if sum(c.get("do") == "key" for c in self.core.calls) < 3]; self.js("k.dispatchEvent(new PointerEvent('pointerup'));k.click()"); r = self.keys(); self.assertGreater(len(r), 2); self.assertEqual(set(map(str, r)), {"('right', ['ctrl'])"})
 
     def fits(self, box): return self.js(f"[...document.querySelectorAll('{box} button')].filter(b=>b.offsetParent&&(b.scrollWidth>b.clientWidth+1||b.offsetHeight<44)).map(b=>b.textContent)")
 
