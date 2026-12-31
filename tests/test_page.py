@@ -152,6 +152,10 @@ class PageTest(WebCase):
         self.assertEqual(self.js("[{do:'launch'},{do:'cast',on:true},{do:'cast',on:false},{do:'screen',show:'pc'},{do:'screen',show:'media'},{do:'files',cmd:'play'},{do:'files',cmd:'ls'},{do:'key'}].map(wkNeeds)"), [True, True, False, True, False, True, False, False])
         self.js("act({do:'launch',id:'x'})"); self.assertIn("Turning on the TV", self.js("$('#toast').textContent"))
 
+    def test_information_of_a_tv_that_is_off(self):
+        note = "$('#tvnote').textContent"; asked = []; self.core.tv_info = lambda: asked.append(1) or 1 / 0
+        self.js("sheetOpen('#sh-info')"); self.until(note + "==='The TV did not answer. Try again.'"); time.sleep(.4); asked.clear(); self.js("S.state='off';loadInfo()"); time.sleep(.2); self.assertEqual((self.js(note), asked), ("The information appears when the TV is on and connected.", []))
+
     def test_a_tv_off_but_still_connected_offers_only_to_turn_on(self):
         shown = "['on','off','dark','light','conn'].filter(k=>!$('#pw-'+k).classList.contains('hide')).join()+'|'+['wol','conn'].filter(k=>!$('#off-'+k).classList.contains('hide')).join()"; at = lambda **k: self.js("apply({...S,...%s})" % json.dumps(k))
         at(state="ok"); self.js("$('#h-pw').click();pwS='Active';pwDraw()"); self.assertEqual(self.js(shown).split("|")[0], "off,dark,conn")
@@ -304,7 +308,7 @@ class PageTest(WebCase):
         self.files(); self.js("$('.frow').click()"); self.until("!!sheetEl['#sh-file']"); self.js("fAskName('Rename','a.txt','Save',()=>0)"); self.js("$('#sh-fname .bk').click()"); self.assertTrue(self.js("!!sheetEl['#sh-file']&&fCurI&&fCurI.n==='a.txt'")); self.js("sheetClose('#sh-file')"); self.assertIsNone(self.js("fCurI"))
 
     def test_a_sheet_that_ended_is_not_a_way_back(self):
-        self.js("sheetOpen('#sh-kplay');sheetOpen('#sh-sub')"); self.assertFalse(self.js("$('#sh-sub .bk').classList.contains('hide')")); self.js("sheetClose('#sh-kplay')"); self.assertTrue(self.js("$('#sh-sub .bk').classList.contains('hide')&&!!sheetEl['#sh-sub']"))
+        self.js("plBusy=true;sheetOpen('#sh-kplay');sheetOpen('#sh-sub')"); self.assertFalse(self.js("$('#sh-sub .bk').classList.contains('hide')")); self.js("sheetClose('#sh-kplay')"); self.assertTrue(self.js("$('#sh-sub .bk').classList.contains('hide')&&!!sheetEl['#sh-sub']"))
 
     def test_a_closed_sheet_goes_down_and_a_new_one_does_not_blink(self):
         c = lambda i: self.js(f"[...$('{i}').classList].filter(x=>['hide','out','sw'].includes(x))"); self.js("sheetOpen('#net-sheet')"); self.assertEqual(c("#net-sheet"), []); self.js("sheetOpen('#sh-scr')"); self.assertEqual([c("#net-sheet"), c("#sh-scr")], [["hide"], ["sw"]])
