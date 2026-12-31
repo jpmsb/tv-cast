@@ -103,7 +103,7 @@ class Decoder:
 
 
 class Pad:
-    def __init__(self, name, path, others): self.name = name; self.path = path; self.others = others; self.fd = -1; self.dec = None; self.by = ""; self.denied = False
+    def __init__(self, name, path, others): self.name = name; self.path = path; self.others = others; self.fd = -1; self.dec = None; self.by = self.raw = ""; self.denied = self.alone = False
 
     def open(self):
         try: self.fd = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC); self.denied = False
@@ -119,7 +119,23 @@ class Pad:
 
     def close(self):
         if self.fd >= 0: os.close(self.fd)
-        self.fd = -1; self.dec = None
+        self.fd = -1; self.dec = None; self.alone = False
+
+    def take(self, alone):
+        """With `alone` nobody else receives the buttons, except a program that reads the hidraw file, such as Steam: the system cannot hide it."""
+        if self.fd < 0 or alone == self.alone or alone and self.by and not self.calm(): return          # the other program would not see the button go up
+        try: fcntl.ioctl(self.fd, 0x40044590, int(alone)); self.alone = alone
+        except OSError: pass
+
+    def calm(self):
+        """Nothing is held on the controller."""
+        try:
+            if int.from_bytes(fcntl.ioctl(self.fd, 0x80604518, bytes(96)), "little") >> 256: return False
+            for c in (*self.dec.range, 16, 17):
+                v, a, b = struct.unpack("6i", fcntl.ioctl(self.fd, 0x80184540 + c, bytes(24)))[:3]
+                if b > a and (abs(v) if c > 15 else (v - a) / (b - a) if c in self.dec.trig or c in (9, 10) or c in (2, 5) and self.dec.aim != (2, 5) else abs((v - a) / (b - a) * 2 - 1)) > .35: return False
+        except OSError: return False
+        return True
 
     def read(self):
         """The events that arrived. OSError when the controller is gone."""
@@ -129,10 +145,10 @@ class Pad:
 
 class Gamepad:
     """`role` tells what the controller commands now: tv, kodi or wake, which is a TV that is off and that the home button turns on. Any
-    other answer leaves it alone. `press` receives a name and the role, `move` the pixels of the cursor. All are called from the thread that reads."""
+    other answer leaves it alone. With `first` the TV keeps the controller even if a game is open, but only while `app` says that it shows one. `press` receives a name and the role, `move` the pixels of the cursor. All are called from the thread that reads."""
     def __init__(self, role, press, move, changed):
         self.role, self.press, self.move, self.changed = role, press, move, changed
-        self.lock = threading.Lock(); self.run = None; self.shown = {"name": "", "role": "", "by": "", "denied": False}
+        self.lock = threading.Lock(); self.run = None; self.first = False; self.app = lambda: True; self.shown = {"name": "", "role": "", "by": "", "raw": "", "denied": False}
 
     def start(self):
         with self.lock:
@@ -146,8 +162,8 @@ class Gamepad:
 
     def _show(self, pads, role):
         """The one that commands comes first, then one that another program uses."""
-        p = min(pads, key=lambda p: (bool(p.by), p.denied), default=None)
-        s = {"name": p.name if p else "", "role": role if p else "", "by": p.by if p else "", "denied": bool(p and p.denied)}
+        p = min(pads, key=lambda p: (bool(p.by) and not p.alone, p.denied, not p.alone or not p.raw), default=None)
+        s = {"name": p.name if p else "", "role": role if p else "", "by": p.by if p and not p.alone else "", "raw": p.raw if p and p.alone else "", "denied": bool(p and p.denied)}
         if s != self.shown: self.shown = s; self.changed()
 
     def _loop(self, run):
@@ -161,19 +177,21 @@ class Gamepad:
                 if now >= look:
                     look = now + (60 if ino >= 0 else 3); have = {(p.name, p.path): p for p in pads}; pads = []
                     for n, path, others in find():
-                        p = have.pop((n, path), None) or Pad(n, path, others); p.others = others; p.by = user_of([path, *others]); pads.append(p)
+                        p = have.pop((n, path), None) or Pad(n, path, others); p.others = others; p.by = user_of([path, *others]); p.raw = user_of([o for o in others if "hidraw" in o.name]) if p.by else ""; pads.append(p)
                         for f in others: watch(f)
                     for p in have.values(): p.close(); reps.clear()
                     seen &= {DEV / "input", *(f for p in pads for f in p.others)}; ask = 0.0
                 if now >= ask:
                     ask = now + .4 if pads else look; new = self.role() if pads else ""
                     if new != role: role = new; reps.clear(); aimed = -1e9
+                    first = self.first and role == "tv" and self.app()
                     for p in pads:
-                        if (role in ACTIVE and not p.by) == (p.fd >= 0): continue
-                        if p.fd < 0: p.open()
-                        else: p.close(); reps.clear(); aimed = -1e9            # what was held is not seen going up
+                        want = role in ACTIVE and (first or not p.by)
+                        if want and p.fd < 0: p.open()
+                        elif not want and p.fd >= 0: p.close(); reps.clear(); aimed = -1e9            # what was held is not seen going up
+                        p.take(first)
                     self._show(pads, role)
-                on = [p for p in pads if p.fd >= 0]; pull = [p.dec.pull() for p in on]; dx, dy = max(pull, key=lambda v: abs(v[0]) + abs(v[1]), default=(0, 0)); aim = role == "tv" and (dx or dy)
+                on = [p for p in pads if p.fd >= 0]; pull = [p.dec.pull() for p in on if p.alone or not p.by]; dx, dy = max(pull, key=lambda v: abs(v[0]) + abs(v[1]), default=(0, 0)); aim = role == "tv" and (dx or dy)
                 due = min([look, ask, *reps.values()]); r = select.select([run[0], *([ino] if ino >= 0 else []), *(p.fd for p in on)], [], [], .016 if aim else max(0, due - now))[0]
                 now = time.monotonic(); gap, last = min(now - last, .05), now
                 if ino in r: os.read(ino, 65536); look = min(look, now + .3)
@@ -182,7 +200,7 @@ class Gamepad:
                     try: names = [x for e in p.read() for x in p.dec.feed(*e)]
                     except BlockingIOError: continue
                     except OSError: p.close(); look = 0.0; reps.clear(); continue
-                    for n, down in names:
+                    for n, down in names if p.alone or not p.by else ():
                         if not down: reps.pop(n, None); continue
                         if n in ARROWS: aimed = -1e9
                         if n in REPEAT: reps[n] = now + FIRST
@@ -209,7 +227,7 @@ KODI = {"ok": "select", "back": "back", "menu": "contextmenu", "up": "up", "down
 class Remote:
     """What the buttons do in the app. `win` has the TV and Kodi, and `later` runs something in the interface thread."""
     def __init__(self, win, later):
-        self.win = win; self.later = later; self.on = False; self.pads = Gamepad(self.role, self.press, win.mouse_feed, lambda: later(win.pad_changed))
+        self.win = win; self.later = later; self.on = False; self.pads = Gamepad(self.role, self.press, win.mouse_feed, lambda: later(win.pad_changed)); self.pads.app = self.app
 
     def set(self, on): self.on = on; self.pads.start() if on else self.pads.stop()
 
@@ -221,6 +239,8 @@ class Remote:
             if not w.on_pc_screen() and not (w.casting() and kind in ("airplay", "browser")): return "tv"
             return "kodi" if w.klink and w.klink.nav.conn else "pc"
         except TypeError: return "off"           # the TV changed in the middle
+
+    def app(self): fg = self.win.fg; return bool(fg) and self.win.brand.kind(fg["id"]) != "hdmi"
 
     def press(self, name, role):
         w = self.win
@@ -236,7 +256,8 @@ class Remote:
         if not n: return tr("No compatible game controller connected to the computer")
         if s["denied"]: return tr("{name}: this computer does not let the app read it", name=n)
         if s["by"]: return tr("{name}: in use by {program}. It comes back when that program closes", name=n, program=s["by"])
+        if s["raw"]: return tr("{name}: controlling the TV. {program} also receives the buttons, close it if it reacts", name=n, program=s["raw"])
         return {"tv": tr("{name}: controlling the TV", name=n), "kodi": tr("{name}: controlling Kodi", name=n), "pc": tr("{name}: free for games while the TV shows the computer", name=n),
                 "wake": tr("{name}: the center button turns on the TV", name=n)}.get(s["role"], tr("{name}: waiting for the TV", name=n))
 
-    def state(self): return {"on": self.on, "text": self.text()}
+    def state(self): return {"on": self.on, "first": self.pads.first, "text": self.text()}
