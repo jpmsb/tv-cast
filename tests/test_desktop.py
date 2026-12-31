@@ -210,6 +210,10 @@ class NewCodeTest(WebCase):
 
 
 class SearchTest(unittest.TestCase):
+    def test_deleting_torrents_asks_for_the_key_of_the_computer(self):
+        w = mock.Mock(); d = {"do": "kodi", "cmd": "tor", "ids": ["a"], "then": "kill"}; p = Phone(w); self.assertFalse(p.kodi_action({**d, "_pc": False})["ok"]); w.klink.nav.command.assert_not_called()
+        p.kodi_action({**d, "_pc": True}); p.kodi_action({**d, "then": "pause", "_pc": False}); self.assertEqual(w.klink.nav.command.call_count, 2)
+
     def test_the_phone_stops_the_search_and_leaves_the_tv(self):
         for state, times in (("busy", 1), ("ok", 1), ("idle", 0)):
             w = mock.Mock(state=state); Phone(w).action({"do": "disconnect"}); self.assertEqual(w.on_connect.call_count, times, state)
