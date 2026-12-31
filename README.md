@@ -4,6 +4,11 @@ TV Cast connects a Linux computer to an LG webOS TV. It casts the screen, plays 
 
 Everything happens on your home network. There is no account, no cloud service and nothing to install on the TV.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.webp">
+  <img src="docs/images/overview-light.webp" alt="The TV Cast window with the remote control of the TV and, next to it, the page open on a phone">
+</picture>
+
 **For now, only LG TVs with webOS are compatible.** Contributions for other brands are welcome, see [CONTRIBUTING.md][contributing].
 
 ## Use of artificial intelligence
@@ -24,7 +29,24 @@ Parts of this application, including entire files, were created with artificial 
 
 **Control the TV.** Remote control, touchpad, keyboard, apps, inputs, volume and power, from the window on the computer or from the phone. Global keyboard shortcuts work from any program.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.webp">
+  <img src="docs/images/desktop-light.webp" alt="Two tabs of the TV Cast window: casting the screen and controlling the TV">
+</picture>
+
 **Use the phone.** A web page for the phone, with nothing to install, that controls the TV and Kodi. On the phones you authorize, it also opens the files of the computer and can control it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-dark.webp">
+  <img src="docs/images/phone-light.webp" alt="Four screens of the phone page: TV remote, touchpad of the computer, Kodi menus and files of the computer">
+</picture>
+
+The same page also opens in the browser of a computer, with the tabs on the side.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/browser-dark.webp">
+  <img src="docs/images/browser-light.webp" alt="The page open in the browser of a computer, with the Kodi menu">
+</picture>
 
 **Use Kodi.** With the add-on, a video started in Kodi plays on the TV while Kodi stays on the computer. The phone shows the Kodi menus and lists, unfinished videos and the torrents of Elementum.
 
