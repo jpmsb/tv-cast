@@ -30,6 +30,7 @@ app = qt.QApplication([]); qt.BR = qt.Bridge(); qt._ORIG_PAL = qt.QPalette(app.p
 w = qt.Win(); qt.follow_system(app, w.retheme); w.show(); w.start_connect(True); QTest.qWait(500); p = w.phone; out = {"state": p.snapshot(), "do": []}
 for d in json.loads(sys.argv[1]): log.clear(); r = p.action(d); QTest.qWait(20); out["do"].append([r, list(log)])
 out["pad"] = [p.snapshot()["pad"]["on"], w.padon.isChecked(), qt.tvcast.load_cfg()["gui"]["gamepad"], w.pad.role()]; w.on_pc_screen = lambda: True; out["pad"].append(w.pad.role()); del w.on_pc_screen; p.action({"do": "gamepad", "on": False}); out["pad"].append(w.pad.pads.run); p.action({"do": "gamepad", "first": True}); out["first"] = [p.snapshot()["pad"]["first"], w.padfirst.isChecked(), w.padfirst.isEnabled(), qt.tvcast.load_cfg()["gui"]["gamepad_first"], w.pad.on]
+out["media"] = [p.action({"do": "mediactl", "on": x}) and [p.snapshot()["mediactl"], w.mprison.isChecked(), qt.tvcast.load_cfg()["gui"]["mpris"], bool(w.mpris)] for x in (False,)] + [p.action({"do": "mediactl"})["ok"]]
 o = {n: {"name": n, "enabled": True, "connected": True, "priority": i, "pos": {"x": 1366 * i, "y": 0}, "size": {"width": 1366, "height": 768}, "scale": 1} for i, n in enumerate(("eDP-1", "HDMI-A-1"))}; w._port = (qt.time.monotonic() + 9, ("HDMI-A-1", 1))
 w.open_screens(); s = w.scrsdlg; s.showEvent = lambda e: None; qt.pcscreen._outputs = lambda: o; s.refresh(); [QTest.qWait(50) for _ in range(100) if s.box["use"].currentData() is None]; out["screens"] = [s.box[k].currentData() for k in ("use", "side", "main")] + [s.ok.isVisible()]; s.show_state({**w.screens.state(), "left": 9}); out["screens"] += [s.ok.isVisible(), s.info.text()]; s.close(); w._port = (0, None)
 log.clear(); out["app"] = [p.app_action({}), p.app_action({}), len(log)]; log.clear(); out["mouse"] = [p.mouse_action({"dx": 5, "click": "left"}), p.mouse_action({"dx": float("nan")})]; QTest.qWait(80); out["moved"] = list(log)
@@ -80,6 +81,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual((s["state"], s["volume"], s["fg"], s["kb"], s["inputs"]), ("ok", 11, {"id": "netflix", "title": "Netflix", "kind": "app"}, {"focus": True, "type": "text"}, [{"id": "HDMI_1", "label": "PC", "pc": False, "on": False}]))
         for (ask, want), (reply, sent) in zip(CASES, r["do"]):
             with self.subTest(ask): self.assertEqual((reply, sent), ({"ok": False, "error": want}, []) if isinstance(want, str) else ({"ok": True}, want))
+        self.assertEqual(r["media"], [[False, False, False, False], False])
         self.assertEqual(r["pad"], [True, True, True, "tv", "pc", None])
         self.assertEqual(r["first"], [True, True, False, True, False])
         self.assertEqual(r["screens"], ["both", "right", "tv", False, True, "Keep it like this? It goes back by itself in 9 s"])

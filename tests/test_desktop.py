@@ -281,6 +281,7 @@ class Win:
     def show(self): log("show")
     def show_front(self): log("front"); QTimer.singleShot(300, qt.QApplication.quit)
     def retheme(self): pass
+    def mpris_start(self): pass
     def _shutdown(self): pass
 qt.Win = Win; sys.exit(qt.main())
 """
