@@ -108,6 +108,13 @@ class PageTest(WebCase):
         self.js("apply({...S,apps:[{id:'x',title:'One'},{id:'y',title:'Two'}],fg:{id:'y',title:'Two'}})"); count = "document.querySelectorAll('#apps .app').length"; self.assertEqual(self.js(count), 0); self.assertEqual(self.js("$('#fg-t').textContent"), "Two")
         self.js("document.querySelector('nav button[data-tab=apps]').click()"); self.assertEqual(self.js(count), 2); self.assertEqual(self.js("$('#apps .fg').textContent"), "Two"); self.js("apply({...S,apps:S.apps.slice(1)})"); self.assertEqual(self.js(count), 1)
 
+    def test_way_back_stays_in_sight(self):
+        top = "(b=>{const r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return [Math.round(r.top),!!e&&b.contains(e),getComputedStyle(b.closest('.kbar'),'::before').content!=='none'&&getComputedStyle(b.closest('.kbar'),'::before').backgroundColor+getComputedStyle(b.closest('.kbar'),'::before').backgroundImage]})($('%s'))"
+        for look in (True, False):
+            self.js(f"lookClass('lg',{str(look).lower()});document.querySelector('nav button[data-tab=ctl]').click();$('#h-set').click();document.querySelector('#p-set').style.paddingBottom='900px';scrollTo(0,0)"); time.sleep(.3); a = self.js(top % "#set-bk"); self.js("scrollTo(0,600)"); time.sleep(.4); b = self.js(top % "#set-bk"); hero = self.js("$('.hero').getBoundingClientRect().bottom")
+            with self.subTest(glass=look): self.assertTrue(a[1] and b[1]); self.assertFalse(a[2]); self.assertTrue(b[2]); self.assertGreaterEqual(b[0], hero - 1); self.assertLess(b[0], hero + 12)
+        self.js("document.querySelector('nav button[data-tab=files]').click()"); time.sleep(.5); self.js("$('#f-up').classList.remove('hide');$('#f-box').style.height='1500px';scrollTo(0,600)"); time.sleep(.4); b = self.js(top % "#f-up"); self.assertTrue(b[1] and b[2])
+
     def test_game_controller(self):
         sent = lambda: (time.sleep(.3), [c["on"] for c in self.core.calls if c.get("do") == "gamepad" and "on" in c])[1]; look = "[$('#gp-v').textContent,$('#gp-on').checked,$('#gp-s').textContent]"
         self.assertEqual(self.js(look), ["Off", False, ""]); self.js("$('#gp-on').click()"); self.assertEqual(sent(), [True]); self.js("gpT=0;apply({...S,pad:{on:true,text:'Pad: controlling the TV'}})"); self.assertEqual(self.js(look), ["On", True, "Pad: controlling the TV"])
