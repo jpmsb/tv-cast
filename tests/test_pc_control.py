@@ -1,6 +1,6 @@
 """Computer control: comes back after a failure, but never insists after a refusal."""
-import os; os.environ["TVCAST_LANG"] = "en"      # the tests compare English texts
-import subprocess, sys, time, unittest
+import os; os.environ["TVCAST_LANG"] = "en"; os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")      # the tests compare English texts
+import json, subprocess, sys, time, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -21,6 +21,22 @@ class HelperTest(unittest.TestCase):
     def test_comes_back_after_a_failure(self): self.assertEqual(self.run_with("@@error portal"), (2, True, ""))
     def test_refusal_is_final(self): self.assertEqual(self.run_with("@@refused no"), (1, False, "no"))
     def test_does_not_ask_without_a_saved_permission(self): self.assertEqual(self.run_with("@@error portal", False)[0], 1)
+
+
+WORLD = """var calls = [], reply = "", TV = {name: "HDMI-A-1", geometry: {x: 0, y: 0, width: 1423, height: 800}}, NB = {name: "eDP-1", geometry: {x: 1423, y: 32, width: 1366, height: 768}};
+var wins = ["brought", "opened"].map(i => ({internalId: i, resourceClass: i, normalWindow: true, output: TV, frameGeometry: {x: 0, y: 0, width: 900, height: 600}, setMaximize: () => {}}));
+var KWin = {}, callDBus = (...a) => { reply = a[a.length - 1]; }, workspace = {screens: [TV, NB], cursorPos: {x: 5, y: 5}, windowList: () => wins, stackingOrder: wins, clientArea: () => ({width: 1, height: 1}), sendClientToScreen: (w, s) => { w.output = s; }};"""
+
+
+class WindowsTest(unittest.TestCase):
+    def leave(self, both, **k):
+        from PyQt6.QtQml import QJSEngine
+        from PyQt6.QtWidgets import QApplication
+        type(self).app = QApplication.instance() or QApplication([]); e = QJSEngine(); self.assertFalse(e.evaluate(WORLD + ("" if both else "workspace.screens = [TV];")).isError()); a = {"op": "leave", "tv": "HDMI-A-1", "n": 1, "olds": [{"id": "brought", "scr": "eDP-1", "max": False, "min": False, "g": [1500, 50, 900, 600]}], **k}
+        r = e.evaluate("(() => {" + pcremote.KWIN.replace("@TO@", "x").replace("@A@", json.dumps(a)) + "})()"); self.assertFalse(r.isError(), r.toString()); return json.loads(e.evaluate("reply").toString()), e.evaluate("wins.map(w => w.output.name).join()").toString()
+
+    def test_windows_leave_the_tv(self):
+        self.assertEqual(self.leave(True)[1], "eDP-1,HDMI-A-1"); self.assertEqual(self.leave(True, all=True)[1], "eDP-1,eDP-1"); r, where = self.leave(False, all=True); self.assertIsNone(r["nb"]); self.assertEqual(where, "HDMI-A-1,HDMI-A-1")
 
 
 class ComboTest(unittest.TestCase):
