@@ -503,6 +503,21 @@ class PcKeyboardTest(PageTest):
         time.sleep(.3); self.js(f"sheetOpen('#sh-cut');{press}('New tab')"); self.assertEqual(self.js(is_open + "+document.activeElement.id"), "#sh-pckbpc-kb"); self.assertEqual(self.keys(), [("newtab", [])])
         self.js(f"sheetOpen('#sh-cut');{press}('Page back')"); self.assertEqual(self.keys(), [("left", ["alt"])])
 
+    def test_copied_text_goes_both_ways(self):
+        self.js("window.P={has:'one\\ntwo',ok:true};Object.defineProperty(navigator,'clipboard',{value:{readText:async()=>{if(!P.ok)throw 1;return P.has},write:async i=>{const b=await i[0].getType('text/plain');if(!P.ok)throw 1;P.got=await b.text()},writeText:async s=>{P.got=s}}});sheetOpen('#sh-cut')"); clip = lambda: [c for c in self.core.calls if c.get("do") == "clip"]; said = "$('#toast').textContent"
+        self.js("$('#cl-put').onclick()"); self.assertEqual([(c["op"], c.get("text")) for c in clip()], [("paste", "one\ntwo")]); self.assertEqual(self.js(said), "Pasted on the computer"); self.assertTrue(self.js("!sheetEl['#sh-cut']")); self.core.calls.clear()
+        self.core.reply = {"ok": True, "text": "from the computer", "new": True}; self.js("$('#cl-get').onclick()"); self.assertEqual(self.js("[P.got," + said + "]"), ["from the computer", "Copied to the phone"]); self.core.reply["new"] = False; self.js("$('#cl-get').onclick()"); self.assertIn("Nothing new", self.js(said))
+        self.js("P.ok=false;P.got='';$('#cl-get').onclick()"); self.assertEqual(self.js("[!!sheetEl['#sh-clip'],clEl.value,clEl.readOnly]"), [True, "from the computer", True]); self.js("$('#cl-go').onclick()"); self.assertEqual(self.js("P.got"), "from the computer"); time.sleep(.4)
+        self.core.calls.clear(); self.js("$('#cl-put').onclick()"); self.assertEqual(self.js("[clEl.value,clEl.readOnly]"), ["", False]); self.js("clEl.value='by hand';$('#cl-go').onclick()"); self.assertEqual([c["text"] for c in clip()], ["by hand"]); self.core.calls.clear()
+        self.core.reply = {"ok": False, "error": "Refused"}; self.js("P.ok=true;$('#cl-get').onclick()"); self.assertEqual(self.js("[" + said + ",!!sheetEl['#sh-clip']]"), ["Refused", False]); self.core.reply = {"ok": True, "text": ""}; self.js("$('#cl-get').onclick()"); self.assertEqual(self.js(said), "No text is copied on the computer")
+
+    def test_lines_pasted_in_the_field_go_whole(self):
+        put = "(s=>{const d=new DataTransfer();d.setData('text/plain',s);const e=new ClipboardEvent('paste',{clipboardData:d,cancelable:true,bubbles:true});$('#pc-kb').dispatchEvent(e);return e.defaultPrevented})(%s)"
+        self.js("sheetOpen('#sh-pckb')"); self.assertFalse(self.js(put % "'short'")); self.assertTrue(self.js(put % "'a\\nb'")); time.sleep(.3); self.assertEqual([c["text"] for c in self.core.calls if c.get("do") == "clip"], ["a\nb"]); self.core.calls.clear()
+        real = self.core.pc_action; self.core.pc_action = lambda d: (time.sleep(.3) if d.get("do") == "clip" else None, real(d))[1]; self.js("const k=$('#pc-kb');k.value='hello world';pcDiff();k.setSelectionRange(5,6)"); self.js(put % "'a\\nb'"); self.js(put % "'c\\nd'"); self.js("pcKey('enter')"); self.js("pcQ.then(()=>0)"); time.sleep(.2)
+        self.assertEqual([(c["do"], c.get("text") or c.get("name") or [c.get("delete", 0), c.get("insert", "")]) for c in self.core.calls if c.get("do") in ("clip", "text", "key")], [("text", [0, "hello world"]), ("text", [6, ""]), ("clip", "a\nb"), ("text", [0, "world"]), ("clip", "c\nd"), ("key", "enter")])
+        self.js("pcPw(true)"); self.assertFalse(self.js(put % "'a\\nb'"))
+
     def test_pinned_shortcuts_stay_open_under_the_touchpad(self):
         press = "(t=>[...document.querySelectorAll('#cutbox button')].find(b=>b.textContent===t).click())"; is_open = "Object.keys(sheetEl).join()+'|'+document.body.classList.contains('dock')+'|'+dockId"
         self.js("document.querySelector('nav [data-tab=mouse]').click();setTarget('pc')"); self.js(self.TOUCH.replace("const _p", "window._p"))
