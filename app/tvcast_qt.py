@@ -19,7 +19,7 @@ from i18n import tr, trn
 import tvcast, webui, ytkb, gshort, playto, airrecv, pcremote, pwfocus, netlog, pcscreen
 from entries import APP_ID, fix_autostart, install_launcher, set_autostart
 from qrcode_min import qr_matrix
-import elempatch, gamepad, koditv, kodilink, kodiwidget, wake
+import elempatch, gamepad, koditv, kodilink, kodiwidget, mpris, wake
 from phone import Phone
 from tv import mac_of, my_ip, wake_on_lan
 from tv.webos import WebOS
@@ -1243,6 +1243,7 @@ class Win(QMainWindow):
         self._late = {}; self._latetimer = QTimer(self); self._latetimer.setSingleShot(True); self._latetimer.timeout.connect(self._save_late)
         cfg = tvcast.load_cfg(); g = cfg.get("gui", {})
         ms = g.get("mouse_sens"); self.mouse_sens = float(ms) if isinstance(ms, (int, float)) and not isinstance(ms, bool) and 0.5 <= ms <= 4 else 1.5
+        self.mpris = None; self.mpris_pref = True; self._tv_app = {"id": "", "play": "", "air": "", "t": 0.0, "hold": 0.0}; self._mpris_t = QTimer(self); self._mpris_t.setInterval(4000); self._mpris_t.timeout.connect(self._mpris_ask)
         self.pump = PointerPump(self); self.pump.start(); self._play_init(); self.pad = gamepad.Remote(self, ui)
         self.ytin = YTInput(self)
         self._scr_n = 0
@@ -1424,6 +1425,8 @@ class Win(QMainWindow):
         self.wkopen.setToolTip(tr("Not in the 10 minutes after the TV is turned off")); self.wkuse.setToolTip(tr("When casting, opening an app or showing the computer"))
         self.wkopen.clicked.connect(lambda on: self.set_wake(open=on)); self.wkuse.clicked.connect(lambda on: self.set_wake(use=on))
         gl.addWidget(self.wkopen, 2, 0, 1, 2); gl.addWidget(self.wkuse, 2, 2)
+        self.mprison = QCheckBox(tr("Show what plays on the TV in the media controls of the system")); self.mprison.setChecked(True); self.mprison.clicked.connect(self.set_mpris)
+        self.mprison.setToolTip(tr("Also reaches the media keys of the keyboard and, with KDE Connect, the lock screen of an Android phone")); gl.addWidget(self.mprison, 3, 0, 1, 3)
         v.addWidget(b); v.addStretch(1)
         return w
 
@@ -1744,6 +1747,77 @@ class Win(QMainWindow):
     def set_wake(self, **kw):
         for k, on in kw.items(): setattr(self.wake, k, bool(on))
         self.wkopen.setChecked(self.wake.open); self.wkuse.setChecked(self.wake.use); self._save(); self._web_changed(); self.refresh_tray(); self._play_changed()
+
+    # ================= media controls of the desktop =================
+    def mpris_start(self):
+        """Only the real app does it, since what goes to the bus reaches the desktop and the phones of the user."""
+        if self.mpris_pref and not self.mpris: self.mpris = mpris.Mpris(lambda what, value: ui(self._mpris_do, what, value), APP_ID); self.mpris.start(); self._mpris_t.start(); self._mpris_show()
+
+    def mpris_stop(self):
+        self._mpris_t.stop(); m, self.mpris = self.mpris, None
+        if m: m.stop()
+
+    def set_mpris(self, on, save=True):
+        self.mpris_pref = bool(on); self.mprison.setChecked(self.mpris_pref)
+        if not save: return
+        self._save(); self.mpris_start() if on else self.mpris_stop(); self._web_changed()
+
+    def _tv_there(self): return bool(self.tv) and self.state == "ok" and not self.wake.standby()
+    def _left_video(self): return self.player.st["state"] == "PAUSED" and getattr(self.player, "paused_at", None) is not None          # the TV refused the pause and the video was stopped, so another app may be playing
+
+    def _own_video(self):
+        a = self._tv_app
+        return bool(self.player.st["active"]) and self.player.st["kind"] != "image" and not self.player.held() and not (self._left_video() and a["play"] and a["id"] == self._mpris_app())
+
+    def _mpris_app(self):
+        """The app of the TV that may be playing, or empty."""
+        ok = self._tv_there() and self.fg and not self.casting() and (not self.player.st["active"] or self._left_video())
+        return self.fg["id"] if ok and self.brand.kind(self.fg["id"]) in ("app", "youtube", "browser", "airplay") else ""
+
+    def _mpris_ask(self):
+        """The TV tells what its app does only when asked."""
+        if not self._mpris_app(): return self._mpris_show()
+        def ask():
+            r = self.phone.app_action({})
+            if r["ok"]: ui(self._mpris_told, r)
+        bg(ask)
+
+    def _mpris_told(self, r):
+        a, now = self._tv_app, time.monotonic()
+        if a["id"] == r["app"] and (now < a["hold"] or not r["play"] and now - a["t"] < 12): return        # right after a command, or between two videos
+        self._tv_app = {"id": r["app"], "play": r["play"], "air": r["air"], "t": now, "hold": 0.0}; self._mpris_show()
+
+    def now_playing(self):
+        """What plays on the TV, as the media controls want it, or None."""
+        if not self._tv_there(): return None
+        vol = self.vol.value()
+        if self._own_video():
+            p = self.player.state()
+            return {"title": p["title"] or tr("Video"), "by": p["origin"] or "TV", "art": self.phone.kodi_cover(p["title"]) if p["origin"] else "", "playing": p["state"] != "PAUSED", "pos": p["pos"], "dur": p["dur"], "vol": vol, "next": p["has_next"], "prev": p["has_prev"], "seek": p["dur"] > 0}
+        i, a = self._mpris_app(), self._tv_app
+        if not i or a["id"] != i or not a["play"] or self.brand.kind(i) == "airplay" and a["air"] != "video": return None
+        return {"title": tr("Video via AirPlay") if a["air"] else self.fg["title"], "by": "TV", "art": self._icons.get(i) or "", "playing": a["play"] == "playing", "pos": 0.0, "dur": 0.0, "vol": vol, "next": True, "prev": True, "seek": False}
+
+    def _mpris_show(self):
+        if not self.mpris: return
+        if self._tv_app["id"] != self._mpris_app(): self._tv_app = {"id": "", "play": "", "air": "", "t": 0.0, "hold": 0.0}          # what the app did before it left the screen is old
+        self.mpris.show(self.now_playing())
+
+    def _mpris_do(self, what, value):
+        """What another program asked through the media controls. In an app of the TV, next and previous go forward and back in the video."""
+        if what == "raise": return self.show_front()
+        if not self.tv: return
+        if what == "volume": self.set_volume(value); return self._web_changed()
+        if self._own_video():
+            def run():
+                r = self.phone.play_action({"do": "playctl", "cmd": what, "pos": value})
+                if not r["ok"]: ui(self.say_toast, r["error"])
+            return bg(run)
+        i, a = self._mpris_app(), self._tv_app
+        cmd = {"play": "play", "pause": "pause", "stop": "stop", "next": "fastForward", "prev": "rewind"}.get(what)
+        if not i or a["id"] != i or not cmd: return
+        if what in ("play", "pause", "stop"): a.update(play={"play": "playing", "pause": "paused"}.get(what, ""), t=time.monotonic(), hold=time.monotonic() + 2.5)
+        self.ask_tv("media", cmd); self._mpris_show()
 
     # ================= game controller =================
     def set_gamepad(self, on, save=True):
@@ -2107,7 +2181,7 @@ class Win(QMainWindow):
         try:
             self.onpower, self.onpower_label = str(d.get("onpower") or ""), str(d.get("onpower_label") or ""); self.fill_onpower()
             self.wake.open, self.wake.use = d.get("wake_open") is True, d.get("wake_use") is True; self.wkopen.setChecked(self.wake.open); self.wkuse.setChecked(self.wake.use)
-            self.set_gamepad_first(d.get("gamepad_first") is True, False); self.set_gamepad(d.get("gamepad") is True, False)
+            self.set_mpris(d.get("mpris") is not False, False); self.set_gamepad_first(d.get("gamepad_first") is True, False); self.set_gamepad(d.get("gamepad") is True, False)
             self.pc_pref = d.get("pcctl") is True; f = d.get("pcfavs"); self.pc_favs = [i for i in f if isinstance(i, str)][:24] if isinstance(f, list) else None; self.pw_pref = d.get("pwdetect") is True; self.a11y_mine = d.get("a11y_mine") is True; self.files_pref = d.get("files") is True; self.term_pref = d.get("term") is True
             d = migrate_source(d)
             if d.get("encv") != 2: d = {**d, "enc": 1}   # the GPU became the default
@@ -2135,7 +2209,7 @@ class Win(QMainWindow):
     def _save(self):
         # Mirroring asked by the phone changes these controls for a while. What the user chose is what gets saved.
         mon, custom, transp, audio, enc = getattr(self, "_mirror_prev", None) or (self.mon.currentIndex(), self.custom.currentText(), self.transp.currentIndex(), self.audio.isChecked(), self.encsel.currentIndex())
-        tvcast.save_cfg(gui={"srcv": 2, "encv": 2, "pcctl": self.pc_pref, "pcfavs": self.pc_favs, "pwdetect": self.pw_pref, "a11y_mine": self.a11y_mine, "files": self.files_pref, "term": self.term_pref, "onpower": self.onpower, "onpower_label": self.onpower_label, "wake_open": self.wake.open, "wake_use": self.wake.use, "gamepad": self.pad.on, "gamepad_first": self.pad.pads.first, "mon": mon, "custom": custom, "preset": self.preset.currentIndex(),
+        tvcast.save_cfg(gui={"srcv": 2, "encv": 2, "pcctl": self.pc_pref, "pcfavs": self.pc_favs, "pwdetect": self.pw_pref, "a11y_mine": self.a11y_mine, "files": self.files_pref, "term": self.term_pref, "onpower": self.onpower, "onpower_label": self.onpower_label, "wake_open": self.wake.open, "wake_use": self.wake.use, "gamepad": self.pad.on, "gamepad_first": self.pad.pads.first, "mpris": self.mpris_pref, "mon": mon, "custom": custom, "preset": self.preset.currentIndex(),
                              "width": self.width.currentIndex(), "kbps": self.kbps.value(), "fps": self.fps.value(),
                              "audio": audio, "transp": transp, "enc": enc,
                              "split": self.split.isChecked(), "abr": self.abr.isChecked(), "autostart": self.autostart.isChecked(),
@@ -2308,6 +2382,7 @@ class Win(QMainWindow):
     # ================= web interface for the phone =================
     def _web_changed(self):
         if self.web: self.web.changed()
+        self._mpris_show()
 
     def on_web(self, on): self._save(); self.apply_web(on)
 
@@ -2479,7 +2554,7 @@ class Win(QMainWindow):
         self._web_changed()
 
     def _play_changed(self):
-        self._keep_awake(bool(self.player.st["active"]))
+        self._keep_awake(bool(self.player.st["active"])); self._mpris_show()
         w = getattr(self, "playtab", None)
         if w and w.isVisible(): w.refresh()
 
@@ -2701,6 +2776,7 @@ class Win(QMainWindow):
         elif i in asks: self.ask_tv(*asks[i])
 
     def _shutdown(self):
+        self.mpris_stop()
         try: self._save_late()
         except Exception: pass
         if getattr(self, "_gsc", None): self._gsc.stop(); self._gsc = None
@@ -2791,7 +2867,7 @@ def main():
     if g.get("theme") in THEMES: TH["key"] = g["theme"]
     if isinstance(g.get("opacity"), int): TH["opacity"] = max(60, min(100, g["opacity"]))
     BR = Bridge(); apply_theme(app)
-    win = Win(); follow_system(app, win.retheme)
+    win = Win(); follow_system(app, win.retheme); win.mpris_start()
     for sg in (signal.SIGINT, signal.SIGTERM): signal.signal(sg, lambda *_: win.quit_app())
     t = QTimer(); t.start(500); t.timeout.connect(lambda: None)  # lets Python handle signals
     if early or not (background and win.tray): win.show()

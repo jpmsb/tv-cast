@@ -47,7 +47,7 @@ class Phone:
                 "inputs": [{"id": d["id"], "label": tr("{name} (computer)", name=d["label"]) if d["id"] == mine else d["label"], "pc": d["id"] == mine, "on": d["id"] == now} for d in w.inputs],
                 "apps": [{"id": i, "title": w.launch[i], "icon": w._icon_ver.get(i, 0), "fav": i in w.fav, "rec": i in w.recent} for i in w.apps_order],
                 "fg": w.fg and {**w.fg, "kind": w.brand.kind(w.fg["id"])}, "err": {"n": w.err_seq, "msg": w.err_msg}, "kb": {"focus": False, "type": ""} if w.wake.standby() else w.kb, "yt": not w.wake.standby() and w.yt_mode(), "theme": w.theme_snapshot(), "https_port": w.web.sport if w.web else None,
-                "airrx": w.airrx_state(), "elem": w.elem_state(), "screen": w.screen_state(), "pad": w.pad.state(), "wake": {"open": w.wake.open, "use": w.wake.use, "now": w.wake.stage()}, "down_tv": w.player.down_tv if koditv.available() else None,
+                "airrx": w.airrx_state(), "elem": w.elem_state(), "screen": w.screen_state(), "pad": w.pad.state(), "mediactl": w.mpris_pref, "wake": {"open": w.wake.open, "use": w.wake.use, "now": w.wake.stage()}, "down_tv": w.player.down_tv if koditv.available() else None,
                 "onpower": {"value": w.onpower, "options": w.onpower_options()},
                 "pc": {"enabled": w.pc_pref, "ready": w.pc.ready, "info": w.pc_status(), "term": w.term_pref}, "files": {"enabled": w.files_pref},
                 "cast": {"running": w.casting(), "stopping": w.cast_stopping, "live": w._cast_live, "info": w.cast_info.text()}, "settings": w.cast_settings(), "options": w.cast_options()}
@@ -108,6 +108,9 @@ class Phone:
             v = {k: d[k] for k in ("open", "use") if k in d}
             if not v or not all(isinstance(x, bool) for x in v.values()): return fail(tr("invalid request"))
             w.set_wake(**v)
+        elif do == "mediactl":
+            if not isinstance(d.get("on"), bool): return fail(tr("invalid request"))
+            w.set_mpris(d["on"])
         elif do == "gamepad":
             if "on" not in d and "first" not in d or not all(isinstance(d.get(k, True), bool) for k in ("on", "first")): return fail(tr("invalid request"))
             if "first" in d: w.set_gamepad_first(d["first"])
@@ -243,6 +246,10 @@ class Phone:
         nav = self.kodi_nav()
         if d.get("cmd") == "tor" and d.get("then") == "kill" and not d.get("_pc"): return fail(tr("Only a phone authorized for the computer can delete its files"))
         return nav.command(d) if nav else fail(tr("The Kodi channel did not open: restart TV Cast"))
+
+    def kodi_cover(self, title: str) -> str:
+        """Path of the cover of the video that Kodi sent to the TV, or empty."""
+        nav = self.kodi_nav(); return nav.cover(title) if nav and title else ""
 
     def kodi_art(self, key: str) -> bytes | None:
         """Cover as JPEG or icon as PNG of an item that Kodi listed, or None. Only what was read as an image leaves here."""
