@@ -10,6 +10,7 @@ __pycache__/
 /airplay-rx/uxplay
 /airplay-rx/LICENSE.*
 /rtc/tvcast-rtc
+/rtc/LICENSE.*
 /dist/
 *.sources
 
