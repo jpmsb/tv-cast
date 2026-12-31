@@ -11,7 +11,7 @@ webui.TLS_PORT = 18890       # not the ports of the app, which may be in use on 
 
 STATE = {"state": "ok", "status": "Connected", "ip": "10.0.0.9", "pc_net": [], "volume": 9, "mute": False, "inputs": [{"id": "HDMI_1", "label": "HDMI 1"}], "apps": [], "fg": {"id": "x", "title": "X"},
          "err": {"n": 0, "msg": ""}, "kb": {"focus": False, "type": ""}, "yt": False, "theme": {"key": "auto", "auto": True, "dark": True, "ac": "#3daee9", "ach": "#fcfcfc", "veil": "#12141c", "opacity": 94},
-         "https_port": 0, "airrx": {"ok": False, "on": False, "running": False, "name": "", "pin": False, "device": "", "error": ""}, "screen": {"pc": False, "on": True, "back": ""}, "pad": {"on": False, "text": ""}, "wake": {"open": False, "use": False, "now": ""}, "down_tv": None, "elem": None,
+         "https_port": 0, "airrx": {"ok": False, "on": False, "running": False, "name": "", "pin": False, "device": "", "error": ""}, "screen": {"pc": False, "on": True, "back": ""}, "pad": {"on": False, "first": False, "text": ""}, "wake": {"open": False, "use": False, "now": ""}, "down_tv": None, "elem": None,
          "onpower": {"value": "", "options": [["", "None"]]}, "pc": {"enabled": False, "ready": False, "info": "", "term": False}, "files": {"enabled": False}, "cast": {"running": False, "stopping": False, "live": False, "info": ""},
          "settings": {"transp": 0, "mon": 0, "custom": "1920x1080", "preset": 0, "width": 0, "kbps": 5000, "fps": 30, "enc": 0, "audio": True, "split": False},
          "options": {k: ["a"] for k in ("transports", "monitors", "resolutions", "presets", "widths", "encoders")}}
