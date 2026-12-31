@@ -108,10 +108,19 @@ def _ensure_cert(ips, names):
     except (OSError, subprocess.SubprocessError): return None
 
 
+def page_code():
+    """Changes with every update of the page, so that a phone that kept it open knows that its own is old."""
+    out = [i18n.LANG]
+    for f in (WEB_DIR / "index.html", i18n.DIR / i18n.LANG / "web.json"):
+        try: st = f.stat(); out += [st.st_mtime_ns, st.st_size]
+        except OSError: pass
+    return hashlib.sha1(repr(out).encode()).hexdigest()[:12]
+
+
 def page():
     """The phone page in the language of the app."""
-    s = (WEB_DIR / "index.html").read_text(encoding="utf-8"); t = {} if i18n.LANG == "en" else i18n.texts(i18n.LANG, "web")
-    return s.replace('<html lang="en">', f'<html lang="{i18n.LANG}">', 1).replace("<!--i18n-->", "<script>window.I18N=" + json.dumps(t, ensure_ascii=False).replace("<", "\\u003c") + "</script>", 1).encode("utf-8")
+    code = page_code(); s = (WEB_DIR / "index.html").read_text(encoding="utf-8"); t = {} if i18n.LANG == "en" else i18n.texts(i18n.LANG, "web")
+    return s.replace('<html lang="en">', f'<html lang="{i18n.LANG}">', 1).replace("<!--i18n-->", f'<script>window.PAGE="{code}";window.I18N=' + json.dumps(t, ensure_ascii=False).replace("<", "\\u003c") + "</script>", 1).encode("utf-8")
 
 
 TLS_PORT = 8790        # first of the ten ports tried for HTTPS
@@ -124,6 +133,8 @@ class WebUI:
         self.core, self.token, self.port, self.tls = core, token, port, tls
         self.httpd = None; self.shttpd = None; self.sport = None; self.ctx = None
         self.ver = 0; self.cv = threading.Condition(); self.stopped = False; self.cv_ws = threading.Lock(); self.ws_n = 0
+
+    def snapshot(self): return {**self.core.call_ui(self.core.snapshot), "page": page_code()}
 
     def start(self):
         for p in range(self.port, self.port + 10):
@@ -321,7 +332,7 @@ class WebUI:
                     der = ca_der()
                     if not der: return self._send(404, tr("no certificate"))
                     return self._send(200, der, "application/x-x509-ca-cert", (("Content-Disposition", 'attachment; filename="tvcast-ca.crt"'),))
-                if path == "/api/state": return self._json(web.core.call_ui(web.core.snapshot))
+                if path == "/api/state": return self._json(web.snapshot())
                 if path == "/api/events": return self._events()
                 if path == "/api/ws": return self._ws()
                 if path == "/api/pc/term": return self._term()
@@ -385,7 +396,7 @@ class WebUI:
                         if web.stopped: break
                         if web.ver != last:
                             last = web.ver
-                            self.wfile.write(b"data: " + json.dumps(web.core.call_ui(web.core.snapshot), ensure_ascii=False).encode() + b"\n\n")
+                            self.wfile.write(b"data: " + json.dumps(web.snapshot(), ensure_ascii=False).encode() + b"\n\n")
                         else: self.wfile.write(ALIVE)
                         self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError, OSError, TimeoutError): pass
