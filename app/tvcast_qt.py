@@ -1098,7 +1098,7 @@ class ScreensDialog(QDialog):
     """How the screens of the computer are used. Each change goes back by itself if nobody confirms it."""
     def __init__(self, win):
         super().__init__(win); self.win = win; self.setWindowTitle(tr("Screens")); self.setMinimumWidth(420); v = QVBoxLayout(self); v.setContentsMargins(18, 16, 18, 14); v.setSpacing(10); self.box = {}; f = QFormLayout(); self.end = 0.0
-        for k, name, items in (("use", tr("Use"), (("both", tr("Both screens")), ("tv", tr("TV only")), ("pc", tr("Computer only")))),
+        for k, name, items in (("use", tr("Use"), (("both", tr("Both screens")), ("same", tr("Same picture on both")), ("tv", tr("TV only")), ("pc", tr("Computer only")))),
                                ("side", tr("Position of the TV"), (("left", tr("On the left")), ("right", tr("On the right")), ("above", tr("Above the screen of the computer")), ("below", tr("Below the screen of the computer")))),
                                ("main", tr("Main screen"), (("tv", "TV"), ("pc", tr("Computer")))), ("size", tr("Size of the items on the TV"), (("small", tr("Smaller")), ("normal", tr("Normal")), ("large", tr("Larger"))))):
             c = self.box[k] = QComboBox()
@@ -1233,7 +1233,7 @@ class Win(QMainWindow):
         self.pc_pref = False; self.pc = pcremote.PcControl(lambda: ui(self._pc_changed)); self.pwatch = pwfocus.PasswordWatch(); self.pw_pref = self.a11y_mine = False; self.pcask = None
         self._port = (0.0, None); self._scr_lock = threading.Lock(); self._desk = False; self._desk_t = 0.0; self._media_app = ""; self._desk_prev = str(tvcast.load_cfg().get("pc_prim") or "")
         self.pc.tv_out = lambda: (self.tv_port() or ("", 0))[0]; self.pc.tv_on = lambda: bool(self.tv) and self.on_pc_screen(); self.pc_favs = None
-        self.screens = pcscreen.Screens(lambda: (self.tv_port() or ("", 0))[0], lambda: koditv.available() and koditv.age() is not None, lambda: ui(self._screens_changed), self._scr_lock); self.scrsdlg = None
+        self.screens = pcscreen.Screens(lambda: (self.tv_port() or ("", 0))[0], lambda: koditv.available() and koditv.age() is not None, lambda apart: ui(self._screens_changed, apart), self._scr_lock); self.scrsdlg = None
         self.state = "idle"; self._busy = False; self._auto = True; self._retry_n = 0; self._quitting = False
         self._retry = QTimer(self); self._retry.setSingleShot(True); self._retry.timeout.connect(lambda: self.start_connect(False))
         self._voltimer = QTimer(self); self._voltimer.setSingleShot(True); self._voltimer.timeout.connect(self._send_vol)
@@ -1849,6 +1849,8 @@ class Win(QMainWindow):
         if self.pc.ready: self.pc.screen("enter")               # before the taskbar moves: notes the position of each window
         if not self._desk:
             old = pcscreen.primary()
+            if old == out and self.screens.last == "pc" and pcscreen.layout(outs := pcscreen._outputs(), out)["use"] == "same":          # the TV is the main one only because the computer copies it
+                self._desk_prev = pcscreen.other(outs, out); tvcast.save_cfg(pc_prim=self._desk_prev); self.screens.main_is(out)
             if old and old != out:
                 tvcast.save_cfg(pc_prim=old); self._desk_prev = old
                 if not pcscreen.set_primary(out): tvcast.save_cfg(pc_prim=""); self._desk_prev = ""
@@ -2580,8 +2582,15 @@ class Win(QMainWindow):
         if self.scrsdlg is None: self.scrsdlg = ScreensDialog(self)
         self.scrsdlg.show(); self.scrsdlg.raise_(); self.scrsdlg.activateWindow()
 
-    def _screens_changed(self):
+    def _screens_changed(self, apart=False):
         if self.scrsdlg and self.scrsdlg.isVisible(): self.scrsdlg.refresh()
+        if apart: bg(self._apart)
+
+    def _apart(self):
+        """The screens no longer have the same picture: what was opened meanwhile is on the TV, which may be showing something else."""
+        p = self.tv_port(); time.sleep(0.4)
+        if p and koditv.available() and koditv.age() is not None: koditv.to_notebook(p[0])
+        if p and self.pc.ready and not self.on_pc_screen(): self.pc.screen("leave", all=True)
 
     def open_info(self):
         if self.infodlg is None: self.infodlg = TvInfoDialog(self)
