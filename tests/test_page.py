@@ -308,14 +308,14 @@ class PageTest(WebCase):
 
     def test_the_back_arrow_only_leads_to_where_the_person_came_from(self):
         st = "[Object.keys(sheetEl).join(),!$(Object.keys(sheetEl)[0]+' .bk').classList.contains('hide')]"; tap = lambda q: self.js(f"$('{q}').click()"); steps = self.js("history.length")
-        self.js("sheetOpen('#sh-sub')"); self.assertEqual(self.js(st), ["#sh-sub", False]); self.js("sheetClose('#sh-sub')"); time.sleep(.3); tap("#h-net"); self.assertEqual(self.js(st), ["#net-sheet", False]); tap("#net-scr"); self.assertEqual(self.js(st), ["#sh-scr", True])
+        self.js("plRender=()=>{};sheetOpen('#sh-sub')"); self.assertEqual(self.js(st), ["#sh-sub", False]); self.js("sheetClose('#sh-sub')"); time.sleep(.3); tap("#h-net"); self.assertEqual(self.js(st), ["#net-sheet", False]); tap("#net-scr"); self.assertEqual(self.js(st), ["#sh-scr", True])
         tap("#sh-scr .bk"); self.assertEqual(self.js(st), ["#net-sheet", False]); tap("#net-scr"); tap("#sh-scr .x"); time.sleep(.3); self.assertEqual(self.js("[Object.keys(sheetEl).length,history.state&&history.state.sheet||'']"), [0, ""]); self.assertLessEqual(self.js("history.length"), steps + 1)
 
     def test_renaming_can_go_back_to_the_card_of_the_file(self):
         self.files(); self.js("$('.frow').click()"); self.until("!!sheetEl['#sh-file']"); self.js("fAskName('Rename','a.txt','Save',()=>0)"); self.js("$('#sh-fname .bk').click()"); self.assertTrue(self.js("!!sheetEl['#sh-file']&&fCurI&&fCurI.n==='a.txt'")); self.js("sheetClose('#sh-file')"); self.assertIsNone(self.js("fCurI"))
 
-    def test_a_sheet_that_ended_is_not_a_way_back(self):
-        self.js("plBusy=true;sheetOpen('#sh-kplay');sheetOpen('#sh-sub')"); self.assertFalse(self.js("$('#sh-sub .bk').classList.contains('hide')")); self.js("sheetClose('#sh-kplay')"); self.assertTrue(self.js("$('#sh-sub .bk').classList.contains('hide')&&!!sheetEl['#sh-sub']"))
+    def test_a_sheet_that_ended_is_not_a_way_back(self):          # without plRender, which closes the sheet if the first answer about the player arrives now
+        self.js("plRender=()=>{};sheetOpen('#sh-kplay');sheetOpen('#sh-sub')"); self.assertFalse(self.js("$('#sh-sub .bk').classList.contains('hide')")); self.js("sheetClose('#sh-kplay')"); self.assertTrue(self.js("$('#sh-sub .bk').classList.contains('hide')&&!!sheetEl['#sh-sub']"))
 
     def test_a_closed_sheet_goes_down_and_a_new_one_does_not_blink(self):
         c = lambda i: self.js(f"[...$('{i}').classList].filter(x=>['hide','out','sw'].includes(x))"); self.js("sheetOpen('#net-sheet')"); self.assertEqual(c("#net-sheet"), []); self.js("sheetOpen('#sh-scr')"); self.assertEqual([c("#net-sheet"), c("#sh-scr")], [["hide"], ["sw"]])
