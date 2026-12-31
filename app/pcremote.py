@@ -5,7 +5,7 @@ PcControl, used by the app, checks the requests and passes them to a helper proc
 The first time KDE asks whether the control is allowed, and the permission is saved in rd_token."""
 import json, os, re, secrets, signal, subprocess, sys, tempfile, threading, time, urllib.parse
 from i18n import tr
-import pcapps
+import pcapps, pcclip
 
 BUTTONS = {"left": 272, "right": 273, "middle": 274}
 _K = {"enter": 0xff0d, "backspace": 0xff08, "escape": 0xff1b, "tab": 0xff09, "space": 0x20, "delete": 0xffff,
@@ -35,7 +35,7 @@ const old = w => ({id: String(w.internalId), scr: w.output.name, max: full(w), g
 let R = {ok: true};
 if (!TV && A.op !== "list" && A.op !== "show") R = {ok: false};
 else if (A.op === "where") { const c = workspace.cursorPos; R = {ok: true, cur: [c.x, c.y], tv: rect(TV.geometry), geo: list().filter(w => w.output !== TV).map(old)}; }
-else if (A.op === "list") R = {ok: true, wins: list().slice(0, 60).map(w => ({id: String(w.internalId), t: String(w.caption).slice(0, 160), app: String(w.desktopFileName || w.resourceClass), tv: w.output === TV, on: w === workspace.activeWindow}))};
+else if (A.op === "list") R = {ok: true, act: workspace.activeWindow ? String(workspace.activeWindow.desktopFileName || workspace.activeWindow.resourceClass) : "", wins: list().slice(0, 60).map(w => ({id: String(w.internalId), t: String(w.caption).slice(0, 160), app: String(w.desktopFileName || w.resourceClass), tv: w.output === TV, on: w === workspace.activeWindow}))};
 else if (A.op === "show") {                             // the TV is showing something else: a window there would not be seen
     const w = at(A.id), nb = workspace.screens.find(s => s !== TV);
     if (!w) R = {ok: false};
@@ -322,10 +322,14 @@ class PcControl:
             time.sleep(0.3)
         return {"ok": False, "error": tr("The program is taking long to open. Look at the open windows in a moment")}
 
+    def active(self):
+        """Program of the active window, '' without one, or None if the computer did not answer."""
+        r = self.screen("list"); return r.get("act", "") if r["ok"] else None
+
     def office(self):
         """Whether the active window is of LibreOffice. The answer lasts for the steps of one gesture."""
         now = time.monotonic()
-        if now - self.off_t > 1.5: self.off = any(w["on"] and w["app"].lower().startswith(("libreoffice", "soffice")) for w in self.screen("list").get("wins", []))
+        if now - self.off_t > 1.5: self.off = (self.active() or "").lower().startswith(("libreoffice", "soffice"))
         self.off_t = now; return self.off
 
     def handle(self, d):
@@ -344,6 +348,10 @@ class PcControl:
         if d.get("do") == "key" and d["name"] in ("zoomin", "zoomout", "zoomreset") and self.office():
             if d["name"] not in ZOOM: return {"ok": False, "error": tr("LibreOffice has no shortcut for the normal size")}
             cmd = {"zoom": ZOOM[d["name"]]}
+        if d.get("do") == "key" and d["name"] in ("copy", "paste") and self.ready:
+            term = pcclip.terminal(self.active() or "")
+            if term == "old" and d["name"] == "copy": return {"ok": False, "error": tr("This terminal copies what you select with the mouse")}
+            if term: cmd = {"key": combo("insert", ["shift"]) if term == "old" else combo("c" if d["name"] == "copy" else "v", ["ctrl", "shift"])}
         if not self.ready: return {"ok": False, "error": self.error or tr("Allow the control in the KDE dialog, on the computer")}
         try:
             self._write(cmd)
@@ -436,7 +444,7 @@ def helper():
 
     def screen(c):
         op, tv = c["op"], c["tv"]
-        def ans(r): print("@@r " + json.dumps({**{k: v for k, v in r.items() if k in ("ok", "wins")}, "n": c["n"]}), flush=True)
+        def ans(r): print("@@r " + json.dumps({**{k: v for k, v in r.items() if k in ("ok", "wins", "act")}, "n": c["n"]}), flush=True)
         if op == "enter":
             def move(r):
                 if r.get("ok"):
