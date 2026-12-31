@@ -121,7 +121,7 @@
  "Normal": "Normal",
  "Not connected to the TV": "Sem conexão com a TV",
  "Open the YouTube search on the TV (Search field) to type": "Abra a busca do YouTube na TV (campo Pesquisar) para digitar",
- "YouTube: could not type ({error})": "YouTube: não consegui digitar ({error})",
+ "YouTube: could not type ({error})": "YouTube: não foi possível digitar ({error})",
  "{n} character without a key on the YouTube keyboard was ignored": "{n} caractere(s) sem tecla no teclado do YouTube foram ignorados",
  "{n} characters without a key on the YouTube keyboard were ignored": "{n} caractere(s) sem tecla no teclado do YouTube foram ignorados",
  "TV keyboard": "Teclado da TV",
