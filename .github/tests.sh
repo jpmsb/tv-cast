@@ -10,6 +10,10 @@ export QT_QPA_PLATFORM=offscreen
 fail=0
 for t in tests/test_*.py; do
     case "$1:$t" in page:tests/test_page.py) ;; page:*|*:tests/test_page.py) continue ;; esac
-    echo "== $t"; /usr/bin/python3 -W ignore "$t" || fail=1
+    echo "== $t"; /usr/bin/python3 -W ignore "$t" > /tmp/out.txt 2>&1 || { fail=1; bad=1; }
+    cat /tmp/out.txt
+    # GitHub shows these lines on the page of the run, which needs no login
+    [ -z "$bad" ] || grep -E '^(FAIL|ERROR|Timeout|[A-Za-z.]*(Error|Exception)\b)|^  File .*tests/' /tmp/out.txt | tail -9 | sed "s|^|::error::$t: |"
+    bad=
 done
 exit $fail
