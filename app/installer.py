@@ -1,7 +1,7 @@
 """Installs, updates and removes TV Cast in the folder of the user, without root. Opened by install.sh and uninstall.sh.
 
 Nothing is installed in the system: for what is missing, it only shows the command."""
-import argparse, hashlib, importlib, os, shlex, shutil, signal, subprocess, sys, time
+import argparse, hashlib, importlib, os, re, shlex, shutil, signal, subprocess, sys, time
 from pathlib import Path
 
 import elempatch, entries, kodilink, tvcast
@@ -15,7 +15,7 @@ MARK = ".installed"
 MAIN = "app/tvcast_qt.py"
 ITEMS = ("app", "*.sh", "LICENSE", "README.md", "web", "locale", "kodi", "elementum", "airplay", "airplay-rx", "rtc")
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc", "*.bak", "*.log")
-CONFIG = [Path.home() / ".config" / n for n in ("tvcast.json", "tvcast.lock", "tvcast_tls", "tvcast-airplay.json", "tvcast-uxplay.register", "tvcast-elementum")] + [Path.home() / ".cache/tvcast"]
+CONFIG = [Path.home() / ".config" / n for n in ("tvcast.json", "tvcast.broken.json", "tvcast.lock", "tvcast_tls", "tvcast-airplay.json", "tvcast-uxplay.register", "tvcast-elementum")] + [Path.home() / ".cache/tvcast"]
 NEW, OLD = DATA / ".tvcast-new", DATA / ".tvcast-old"      # only touched when they have the mark
 PORTS = "8765-8799/tcp", "8765-8799/udp", "7100-7102/tcp", "7100-7102/udp"
 
@@ -66,7 +66,7 @@ def needs():
         ("FFmpeg", tr("videos and files on the TV"), True, ffmpeg(), P("ffmpeg", "ffmpeg", "ffmpeg", "ffmpeg")),
         ("OpenSSL", tr("secure page on the phone"), True, command("openssl"), P("openssl", "openssl", "openssl", "openssl")),
         ("pactl", tr("sound of the computer"), True, command("pactl"), P("pulseaudio-utils", "pulseaudio-utils", "pulseaudio-utils", "libpulse")),
-        ("KScreen", tr("virtual monitor and TV as a screen"), False, command("kscreen-doctor"), P("libkscreen6-plugin", "libkscreen", "libkscreen-bin", "libkscreen")),
+        ("KScreen", tr("virtual monitor and TV as a screen"), False, command("kscreen-doctor"), P("libkscreen6-plugin", "libkscreen", "libkscreen-bin|libkf5screen-bin", "libkscreen")),
         ("GStreamer libav", tr("sound in the compatible mode"), False, element("avenc_aac"), P("gstreamer-plugins-libav", "gstreamer1-plugin-libav", "gstreamer1.0-libav", "gst-libav")),
         ("AT-SPI", tr("warning of text fields on the phone"), False, typelib(Atspi="2.0"), P("typelib-1_0-Atspi-2_0", "at-spi2-core", "gir1.2-atspi-2.0", "at-spi2-core")),
         ("yt-dlp", tr("YouTube and other sites"), False, command("yt-dlp"), P("yt-dlp", "yt-dlp", "yt-dlp", "yt-dlp")),
@@ -86,9 +86,17 @@ def family():
     return next((f for i in ids for f, names in (("suse", ("suse", "opensuse")), ("fedora", ("fedora", "rhel")), ("debian", ("debian", "ubuntu")), ("arch", ("arch",))) if i in names), "")
 
 
+def pick(names):
+    """Of names separated by |, the first one that apt knows: a single unknown name makes it refuse the whole command."""
+    every = [x for n in names for x in n.split("|")]
+    try: known = set(re.findall(r"^Package: (.+)$", subprocess.run(["apt-cache", "show", "--no-all-versions", *every], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout, re.M))
+    except OSError: known = set()
+    return [next((x for x in n.split("|") if x in known), n.split("|")[0]) for n in names]
+
+
 def get(packages):
     """The command that installs packages, one string for each family."""
-    f = family(); names = " ".join(dict.fromkeys(" ".join(p.get(f, "") for p in packages).split()))
+    f = family(); names = list(dict.fromkeys(" ".join(p.get(f, "") for p in packages).split())); names = " ".join(pick(names) if f == "debian" else names)
     return {"suse": "sudo zypper install ", "fedora": "sudo dnf install ", "debian": "sudo apt install ", "arch": "sudo pacman -Syu --needed "}[f] + names if f and names else ""
 
 
@@ -115,10 +123,10 @@ def check():
     if "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", "") or os.environ.get("XDG_SESSION_TYPE") != "wayland": say(tr("TV Cast was made for KDE Plasma on Wayland. Elsewhere, casting the screen and controlling the computer may not work."), "!")
     if lack:
         cmd = get([p for _, p in lack]); print()
+        if family() == "suse": say(tr("First, turn on the Packman repository, which has the H.264 encoder and the complete FFmpeg."))
+        if family() == "fedora": say(tr("First, turn on the RPM Fusion repository, which has the H.264 encoder, the complete FFmpeg and Kodi."))
         say(tr("To install what is missing, run:") if cmd else tr("Install what is missing with the package manager of your system."))
         if cmd: say(f"    {cmd}")
-        if family() == "suse": say(tr("The H.264 encoder and the complete FFmpeg come from the Packman repository."))
-        if family() == "fedora": say(tr("The H.264 encoder, the complete FFmpeg and Kodi come from the RPM Fusion repository."))
         if family() == "fedora" and command("ffmpeg"): say(tr("To replace the reduced FFmpeg:")); say("    sudo dnf swap ffmpeg-free ffmpeg --allowerasing")
     print(); return not any(m for m, _ in lack)
 
@@ -167,12 +175,12 @@ def runs(f):
 
 
 def reuse(new):
-    """Keeps the parts already built, from the installed copy or from this folder, while their sources are the same. The packages
-    of the project come with them."""
+    """Keeps the parts already built, from this folder or from the installed copy, while their sources are the same. The packages
+    of the project come with them, and theirs go first because they may have newer libraries inside."""
     for part, (name, *_) in PARTS.items():
         for n in (name, name + ".sources"): (new / part / n).unlink(missing_ok=True)
         want = sources(new, part)
-        for root in (TARGET, SRC):
+        for root in (SRC, TARGET):
             f = root / part / name; seal = root / part / (name + ".sources")
             try: same = f.is_file() and (seal.read_text() == want if seal.is_file() else root == SRC and all(f.stat().st_mtime >= (SRC / part / n).stat().st_mtime for n in PARTS[part][1]))
             except OSError: same = False
@@ -254,7 +262,7 @@ def kodi(auto):
 
 
 def firewall():
-    on = [s for s in ("firewalld", "ufw") if command("systemctl") and subprocess.run(["systemctl", "is-active", "-q", s]).returncode == 0]
+    on = [s for s in ("firewalld", "ufw") if command("systemctl") and subprocess.run(["systemctl", "is-active", "-q", s], stderr=subprocess.DEVNULL).returncode == 0]
     if not on: return
     print(); say(tr("This computer has a firewall. If the phone or the TV cannot reach it, run:"), "!")
     if on[0] == "firewalld": say("    sudo firewall-cmd --permanent " + " ".join("--add-port=" + p for p in PORTS) + " --add-service=mdns && sudo firewall-cmd --reload")
@@ -265,8 +273,9 @@ def firewall():
 def install(a):
     if SRC == TARGET.resolve(): print(tr("This is the installed copy. To update, run install.sh from the new download.")); return 1
     print(tr("TV Cast goes to {path}. Nothing is changed in the system, and the root password is never asked.", path=TARGET)); print()
-    if not check() and not ask(tr("The app will not work without what is missing. Install it anyway?"), False, a.yes): return 1
-    if a.check: return 0
+    ok = check()
+    if a.check: return 0 if ok else 1
+    if not ok and not ask(tr("The app will not work without what is missing. Install it anyway?"), False, a.yes): return 1
     if elsewhere(): return 1
     again = bool(running())
     if again:
