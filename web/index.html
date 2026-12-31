@@ -391,6 +391,7 @@ body.typing nav,body.typing .now,body.typing .fbar{display:none}
      <label class="li" data-ic="power" data-c="#30a0a0"><span class="lx">When turned on, open</span><select id="onpow"></select></label>
      <label class="li" data-ic="remote" data-c="#0a84ff"><span class="lx"><span>Turn on when opening the remote</span><small>Not in the 10 minutes after the TV is turned off</small></span><input type="checkbox" class="sw" id="wk-open"></label>
      <label class="li" data-ic="cast" data-c="#ff9f0a"><span class="lx"><span>Turn on when needed</span><small>When casting, opening an app or showing the computer</small></span><input type="checkbox" class="sw" id="wk-use"></label>
+     <label class="li hide" id="ls-row" data-ic="lock" data-c="#5e5ce6"><span class="lx"><span>Show on the lock screen</span><small>Pause and volume of the TV. Stops the music of this phone</small></span><input type="checkbox" class="sw" id="ls-on"></label>
      <button class="li" data-sheet="sh-info" data-ic="tv" data-c="#6e6e78"><span class="lx">About the TV</span><i class="chev"></i></button></div></div>
    <div id="rx-box"><h3 class="cap">Computer</h3><div class="list">
      <button class="li" data-sheet="sh-game" data-ic="pad" data-c="#ff375f"><span class="lx">Game controller</span><span class="lv" id="gp-v"></span><i class="chev"></i></button>
@@ -483,7 +484,7 @@ body.typing nav,body.typing .now,body.typing .fbar{display:none}
      <button class="li" data-sheet="sh-cast"><span class="lx">Quality</span><span class="lv" id="cast-q"></span><i class="chev"></i></button></div>
     <button class="primary" id="go">Start casting</button><div class="foot" id="castinfo" role="status" style="text-align:center"></div></div></div>
 <div class="shareov ksheet hide" id="sh-cast" data-t="Quality"><div class="kscr"><div class="list" id="advsec"><div id="formadv"></div><label class="li" id="splitw"><span class="lx">Separate audio and video</span><input type="checkbox" class="sw" id="s-split"></label></div></div></div>
-<div class="shareov ksheet hide" id="sh-link" data-t="Video from a link"><div class="kscr" id="playsec"><div id="play-sendrow"><div class="row nw"><input type="url" id="play-url" placeholder="Paste the video link" enterkeyhint="go" autocapitalize="off" autocomplete="off"><button id="play-paste" class="hide" style="flex:none">Paste</button></div><button id="play-go" class="primary">Play the link</button></div>
+<div class="shareov ksheet hide" id="sh-link" data-t="Video from a link"><div class="kscr" id="playsec"><div id="play-sendrow"><div class="row nw"><input type="url" id="play-url" placeholder="Paste the video link" enterkeyhint="go" autocapitalize="off" autocomplete="off"><button id="play-paste" class="hide" style="flex:none">Paste</button></div><button id="play-go" class="primary">Play the link</button><div class="info danger" id="play-err" role="alert"></div></div>
   <div class="list"><label class="li"><span class="lx">Mode</span><select id="play-mode"><option value="auto">Automatic</option><option value="page">Page (with subtitles)</option><option value="native">TV player (smoother)</option></select></label></div></div></div>
 <div class="shareov ksheet hide" id="sh-url" data-t="Open a website on the TV"><div class="kscr"><input type="text" id="url" placeholder="Website address" inputmode="url" autocapitalize="off" enterkeyhint="go"><button id="urlb" class="primary">Open it on the TV</button></div></div>
 <div class="shareov ksheet hide" id="sh-msg" data-t="Message on the TV"><div class="kscr"><input type="text" id="msg" placeholder="Message to show" enterkeyhint="send"><button id="msgb" class="primary">Send</button></div></div>
@@ -533,7 +534,7 @@ window.__s="start";
   show((e.message||"?")+(e.filename?" ["+String(e.filename).split("/").pop().split("?")[0]+":"+e.lineno+":"+e.colno+"]":" "+tr("(no detail: the browser hid the message)"))+(e.error&&e.error.stack?"\n"+String(e.error.stack).slice(0,300):""))});
  addEventListener("unhandledrejection",e=>show(tr("promise rejected: {error}",{error:e.reason&&(e.reason.stack||e.reason.message)||e.reason})));
  window.__fail=(where,err)=>show(where+": "+(err&&(err.stack||err.message)||err))})();
-const $=s=>document.querySelector(s);let S=null,volT=0,editing=0,errSeen=null,lost="",lostT=0,lostS=0;
+const $=s=>document.querySelector(s);let S=null,lkRun=false,lkT=0,volT=0,editing=0,errSeen=null,lost="",lostT=0,lostS=0;
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(_){return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(_){}};
 // the key comes in the link as ?t=, is kept for the session and leaves the address bar
 const QS0=location.search;   // the shared link is read from here, because the address bar is cleaned below
@@ -547,7 +548,7 @@ if(T){try{sessionStorage.setItem("tvt",T);localStorage.setItem("tvt",T)}catch(_)
  try{ for(const [rel,href] of [["manifest","/manifest.webmanifest?t="+encodeURIComponent(T)+pkq()],["apple-touch-icon","/pwa/180.png?t="+encodeURIComponent(T)]]){const l=document.createElement("link");l.rel=rel;l.href=href;document.head.appendChild(l)}}catch(err){window.__fail&&window.__fail(tr("app links"),err)}} if(location.search)history.replaceState(null,"",location.pathname+location.hash);
 const AUTH=T?{"Authorization":"Bearer "+T}:{};if(PK)AUTH["X-TVCast-PC"]=PK;
 const stSet=(n,v)=>{const e=$("#status"),t=n+(v||"");if(e.textContent===t&&e._v===v)return;e._v=v;e.replaceChildren(...[n,v].filter(Boolean).map(x=>{const y=document.createElement("span");y.textContent=x;return y}))};
-const toast=(m,ms)=>{const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove("show"),ms||3500)};
+const toast=(m,ms)=>{const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove("show"),ms||Math.min(9000,Math.max(3500,1000+60*String(m).length)))};
 // with the TV off, what needs it waits for it to turn on
 const wkNeeds=o=>!!S&&!!S.wake&&S.wake.use&&S.state!=="ok"&&(["launch","input","url","play"].includes(o.do)||(o.do==="cast"||o.do==="mirror")&&o.on===true||o.do==="screen"&&o.show==="pc"||o.do==="files"&&o.cmd==="play");
 async function act(o,ms){if(wkNeeds(o)){ms=(ms||10000)+62000;toast(tr("Turning on the TV… It takes a few seconds"),9000)}const ac=new AbortController(),to=setTimeout(()=>ac.abort(),ms||10000);try{const r=await fetch("/api/do",{method:"POST",headers:{"Content-Type":"application/json","X-TVCast":"1",...AUTH},body:JSON.stringify(o),signal:ac.signal});
@@ -613,6 +614,7 @@ window.__s="remote";
 // remote control
 // own icons as SVG in a 24x24 grid
 const ICONS={
+ lock:'<rect x="5.5" y="10.5" width="13" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
  play:'<path d="M8 5 19 12 8 19z"/>',pause:'<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
  stop:'<rect x="6" y="6" width="12" height="12" rx="1.5"/>',rewind:'<path d="M11 6v12L3 12zM20 6v12l-8-6z"/>',forward:'<path d="M13 6v12l8-6zM4 6v12l8-6z"/>',
  up:'<path d="M6.5 15 12 9l5.5 6"/>',down:'<path d="M6.5 9 12 15l5.5-6"/>',left:'<path d="M15 6.5 9 12l6 5.5"/>',right:'<path d="M9 6.5 15 12l-6 5.5"/>',
@@ -653,11 +655,11 @@ document.querySelectorAll(".shh .bk").forEach(b=>b.innerHTML=icon("left"));$("#k
 const REP=new Set(["UP","DOWN","LEFT","RIGHT","VOLUMEUP","VOLUMEDOWN","CHANNELUP","CHANNELDOWN"]);
 function hold(b,fn,rep){
  if(!rep){b.onclick=()=>{buzz();return fn()};return}
- let tm=0,gen=0,usedPtr=false;b.style.touchAction="manipulation";b.oncontextmenu=e=>e.preventDefault();
+ let tm=0,gen=0,usedPtr=false,ut=0;b.style.touchAction="manipulation";b.oncontextmenu=e=>e.preventDefault();
  const stop=()=>{gen++;clearTimeout(tm)};
- b.addEventListener("pointerdown",e=>{if(e.button>0)return;usedPtr=true;const my=++gen;buzz();fn();
+ b.addEventListener("pointerdown",e=>{if(e.button>0)return;clearTimeout(ut);usedPtr=true;const my=++gen;buzz();fn();
   tm=setTimeout(async()=>{while(my===gen){await fn();if(my!==gen)break;await new Promise(r=>setTimeout(r,60))}},400)});   // each press has its own loop
- for(const ev of["pointerup","pointercancel","pointerleave"])b.addEventListener(ev,()=>{stop();setTimeout(()=>{usedPtr=false},350)});   // the click of the same touch comes right after pointerup
+ for(const ev of["pointerup","pointercancel","pointerleave"])b.addEventListener(ev,()=>{stop();clearTimeout(ut);ut=setTimeout(()=>{usedPtr=false},350)});   // the click of the same touch comes right after pointerup
  b.onclick=()=>{if(usedPtr){usedPtr=false;return}fn()}}   // the touch already sent on pointerdown; the click only matters for a keyboard or screen reader
 (function(){const mk=(box,t,k,c)=>{const b=document.createElement("button");if(t[0]==="#")b.innerHTML=icon(t.slice(1));else b.textContent=t;const L={UP:tr("Up"),DOWN:tr("Down"),LEFT:tr("Left"),RIGHT:tr("Right"),VOLUMEUP:tr("Volume up"),VOLUMEDOWN:tr("Volume down"),CHANNELUP:tr("Next channel"),CHANNELDOWN:tr("Previous channel")}[k];if(L)b.title=b.ariaLabel=L;if(c)b.className=c;hold(b,()=>act({do:"key",name:k}),REP.has(k));$(box).append(b);return b};
  for(const [t,k,x,y] of [["#up","UP",2,1],["#left","LEFT",1,2],["OK","ENTER",2,2],["#right","RIGHT",3,2],["#down","DOWN",2,3]]){const b=mk("#dpad",t,k,k==="ENTER"?"ok":"");b.style.gridArea=y+"/"+x}
@@ -970,7 +972,11 @@ for(const i of["#play-dl","#k-dl"])$(i).onclick=()=>{if($(i).classList.contains(
 let plErr,plBye,PL=null,plDrag=false,plBusy=false;
 const plFmt=t=>{t=Math.max(0,Math.floor(t||0));const h=Math.floor(t/3600),m=Math.floor(t/60)%60,x=t%60;return h?h+":"+String(m).padStart(2,"0")+":"+String(x).padStart(2,"0"):m+":"+String(x).padStart(2,"0")};
 const ppIcon=(e,paused)=>{const h=icon(paused?"play":"pause");if(e._h!==h){e._h=h;e.innerHTML=h;e.ariaLabel=paused?tr("Resume"):tr("Pause")}},nowPP=paused=>ppIcon($("#now-pp"),paused);
-function plRender(p){PL=p;const act=p&&p.active,live=act&&p.kind!=="image";
+// what was asked for stays on the screen until the TV confirms it or the time ends
+let plAsk=null,plGoal=null,plGoT=0,plSent=null;
+function plKeep(p){const t=Date.now(),on=p&&p.active;if(p){p.raw=p.raw||p.state;p.state=p.raw}if(plAsk&&(!on||p.held||t>plAsk.t||p.raw===plAsk.s))plAsk=null;if(plAsk&&(p.state==="PLAYING"||p.state==="PAUSED"))p.state=plAsk.s;
+ if(plGoal&&(!on||t>plGoal.t||p.title!==plGoal.n||!plGoT&&Math.abs(p.pos-plGoal.pos)<4))plGoal=null;if(plGoal)p.pos=plGoal.pos;return p}
+function plRender(p){PL=p=plKeep(p);const act=p&&p.active,live=act&&p.kind!=="image";
  if(!act)for(const i of["#sh-play","#sh-sub"])sheetClose(i);if(p&&p.error&&!act&&plErr!==undefined&&plErr!==p.error)toast(p.error);if(p&&plBye!==undefined&&p.bye&&plBye!==p.bye)toast(p.bye.replace(/^\S+ /,""),6000);plBye=p&&p.bye||"";plErr=p&&p.error||"";$("#play-title").textContent=act?(p.title||""):"";
  const stLbl={LOADING:tr("Opening on the TV…"),PLAYING:tr("Playing"),PAUSED:tr("Paused"),BUFFERING:tr("Loading…")}[p.state]||"",held=act&&p.held;tvRow();
  let orig="";if(act&&p.origin){let plg=(p.plugin||"").trim().split("/")[0];for(const pre of ["plugin.video.","plugin."]){if(plg.startsWith(pre)){plg=plg.slice(pre.length);break}}plg=plg.replace(/[_.]+/g," ").replace(/\b\w/g,c=>c.toUpperCase());orig=tr("Via {name}",{name:p.origin})+(plg?" · "+plg:"")}
@@ -978,7 +984,7 @@ function plRender(p){PL=p;const act=p&&p.active,live=act&&p.kind!=="image";
   $("#play-pos").disabled=!(live&&p.dur>0);$("#play-bk").disabled=$("#play-fw").disabled=!(live&&p.dur>0);$("#play-pp").disabled=!live;$("#play-stop").disabled=!act;
  ppIcon($("#play-pp"),p.state==="PAUSED");nowBar();
  if(!plDrag)$("#play-pos").value=p.dur>0?Math.round(p.pos/p.dur*1000):0;
- $("#play-t1").textContent=live?plFmt(p.pos):"";$("#play-t2").textContent=live&&p.dur>0?plFmt(p.dur):"";
+ if(!plDrag)$("#play-t1").textContent=live?plFmt(p.pos):"";$("#play-t2").textContent=live&&p.dur>0?plFmt(p.dur):"";
  dlShow("#play-dl",live&&p.down||null,p.pos,p.dur,p.title);
  if(p.play_mode&&document.activeElement!==$("#play-mode"))$("#play-mode").value=p.play_mode;
  const kod=act&&!!p.origin;$("#play-kodierow").classList.toggle("hide",!kod);$("#play-more").classList.toggle("hide",!act||p.kind==="image");for(const i of["prev","next"])$("#play-"+i).style.visibility=kod&&(p.has_prev||p.has_next)?"":"hidden";$("#sub-v").textContent=[p.sub_scale&&p.sub_scale!==100?p.sub_scale+"%":"",sdV?(sdV>0?"+":"")+dec(sdV)+" s":""].filter(Boolean).join(" · ");
@@ -1003,16 +1009,19 @@ const linked=()=>!!S&&(S.state==="ok"||S.state==="off");
 function nowBar1(){const p=PL,on=!!(p&&p.active&&linked()),k=kNow();if(tab==="kodi"&&kSt&&(kSt.kind==="play"||!$("#k-stage").classList.contains("hide"))){$("#now").classList.add("hide");document.body.classList.remove("mini");return}if(k){$("#now").classList.remove("hide");document.body.classList.add("mini");$("#now-a").textContent=k.title||tr("Video in Kodi");$("#now-b").textContent=(k.buf?tr("Loading…"):k.paused?tr("Paused"):k.tv?tr("On the TV"):tr("In Kodi"))+(k.dur?" · "+plFmt(k.pos)+" / "+plFmt(k.dur):"");$("#now-i").style.width=k.dur?`calc((100% - 2*var(--ni,0px))*${k.pos/k.dur})`:"0";nowPP(k.paused);$("#now-pp").disabled=false;return}
  $("#now").classList.toggle("hide",!on);document.body.classList.toggle("mini",on);if(!on)return;
  $("#now-a").textContent=p.title||tr("Video on the TV");$("#now-b").textContent=(p.held?tr("Back to the video"):{LOADING:tr("Opening on the TV…"),PAUSED:tr("Paused"),BUFFERING:tr("Loading…")}[p.state]||tr("On the TV"))+(p.dur>0?" · "+plFmt(p.pos)+" / "+plFmt(p.dur):"");$("#now-i").style.width=p.dur>0?`calc((100% - 2*var(--ni,0px))*${p.pos/p.dur})`:"0";nowPP(p.state==="PAUSED");$("#now-pp").ariaLabel=p.held?tr("Back to the video on the TV"):p.state==="PAUSED"?tr("Resume"):tr("Pause");$("#now-pp").disabled=p.kind==="image"}
-let plT=0;async function plPoll(slow){if(plBusy||document.hidden||!linked())return;if(slow===true&&!sheetEl["#sh-play"]&&!sheetEl["#sh-sub"]&&Date.now()-plT<4000)return;plT=Date.now();plBusy=true;
+let plT=0;async function plPoll(slow){if(plBusy||document.hidden&&!lkRun||!linked())return;if(slow===true&&!sheetEl["#sh-play"]&&!sheetEl["#sh-sub"]&&Date.now()-plT<4000)return;plT=Date.now();plBusy=true;
  try{const r=await fetch("/api/play?n="+Date.now(),{headers:AUTH,cache:"no-store"});if(r.ok)plRender((await r.json()).play)}catch(_){}plBusy=false}
 setInterval(()=>plPoll(true),1500);$("#now-pp").onclick=()=>{buzz();if(kNow())kKey("playpause");else $("#play-pp").onclick()};$("#now-t").onclick=()=>{if(kNow())sheetOpen("#sh-kplay");else{sheetOpen("#sh-play");plPoll()}};document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>setTimeout(plPoll,50)));
-async function plSend(url){if(!url)return;$("#play-go").disabled=true;$("#play-go").textContent=tr("Opening…");toast(tr("Sending to the TV… (websites may take a few seconds)"));
- const j=await act({do:"play",url:url},65000);$("#play-go").disabled=false;$("#play-go").textContent=tr("Play the link");if(j.ok){$("#play-url").value="";toast(tr("Playing on the TV"));sheetClose("#sh-link")}plPoll();return j}
-if(navigator.clipboard&&navigator.clipboard.readText){$("#play-paste").classList.remove("hide");$("#play-paste").onclick=async()=>{try{$("#play-url").value=(await navigator.clipboard.readText()).trim()}catch(_){toast(tr("Tap the field and choose Paste"))}}}
+const lkOf=t=>(t.match(/https?:\/\/\S+/i)||[t.trim()])[0];      // the link inside a shared text
+async function plSend(url){url=lkOf(url||"");if(!url)return;$("#play-err").textContent="";$("#play-go").disabled=true;$("#play-go").textContent=tr("Opening…");toast(tr("Sending to the TV… (websites may take a few seconds)"),9000);
+ const j=await act({do:"play",url:url},65000);$("#play-go").disabled=false;$("#play-go").textContent=tr("Play the link");if(j.ok){$("#play-url").value="";toast(tr("Playing on the TV"));sheetClose("#sh-link")}else if(sheetEl["#sh-link"])$("#play-err").textContent=j.error||tr("No answer from the computer");plPoll();return j}
+if(navigator.clipboard&&navigator.clipboard.readText){$("#play-paste").classList.remove("hide");$("#play-paste").onclick=async()=>{try{$("#play-url").value=lkOf(await navigator.clipboard.readText());$("#play-err").textContent=""}catch(_){toast(tr("Tap the field and choose Paste"))}}}
+sheetEnd["#sh-link"]=$("#play-url").oninput=()=>{$("#play-err").textContent=""};
 $("#play-go").onclick=()=>plSend($("#play-url").value.trim());$("#play-url").onkeydown=e=>{if(e.key==="Enter")$("#play-go").click()};
-$("#play-pp").onclick=async()=>{if(PL&&PL.held){const m=tab==="mouse"||tab==="ctl";if((await act({do:"playctl",cmd:"play"})).ok){if(S.screen)S.screen.on=false;tvRow();if(m){sheetClose("#sh-play");$("#t-ctl").onclick()}}plPoll();return}await act({do:"playctl",cmd:PL&&PL.state==="PAUSED"?"play":"pause"});plPoll()};
-$("#play-stop").onclick=async()=>{sheetClose("#sh-play");await act({do:"playctl",cmd:"stop"});plPoll()};
-$("#play-aud").onchange=async()=>{const e=$("#play-aud"),n=e.selectedOptions[0].text;e.disabled=true;toast(tr("Changing the audio…"));const j=await act({do:"playctl",cmd:"audio",value:e.value},30000);e.disabled=false;e._k="";if(j&&j.ok)toast(tr("Audio: {name}",{name:n}));plPoll()};
+$("#play-pp").onclick=async()=>{if(PL&&PL.held){const m=tab==="mouse"||tab==="ctl";if((await act({do:"playctl",cmd:"play"})).ok){if(S.screen)S.screen.on=false;tvRow();if(m){sheetClose("#sh-play");$("#t-ctl").onclick()}}plPoll();return}if(!PL)return;const was=PL.state,go=was==="PAUSED";let my=null;if(go||was==="PLAYING"){my=plAsk={s:go?"PLAYING":"PAUSED",t:Date.now()+3500};plRender(PL)}
+ await plFlush();const j=await act({do:"playctl",cmd:go?"play":"pause"});if(!j.ok&&my&&plAsk===my){plAsk=null;plRender(PL)}plPoll();setTimeout(plPoll,1200)};
+$("#play-stop").onclick=async()=>{plDrop();plAsk=null;sheetClose("#sh-play");await act({do:"playctl",cmd:"stop"});plPoll()};
+$("#play-aud").onchange=async()=>{const e=$("#play-aud"),n=e.selectedOptions[0].text;e.disabled=true;toast(tr("Changing the audio…"));await plFlush();const j=await act({do:"playctl",cmd:"audio",value:e.value},30000);e.disabled=false;e._k="";if(j&&j.ok)toast(tr("Audio: {name}",{name:n}));plPoll()};
 $("#play-sub").onchange=async()=>{const j=await act({do:"playctl",cmd:"sub",index:parseInt($("#play-sub").value,10)});if(j.ok)toast(tr("Subtitle updated"));plPoll()};
 $("#play-mode").onchange=async()=>{const j=await act({do:"playctl",cmd:"play_mode",value:$("#play-mode").value});if(j.ok)toast(tr("Playback mode updated"));plPoll()};
 const SDMAX=600;let sdV=0,sdT=0,sdH=0;
@@ -1028,12 +1037,18 @@ $("#play-sdelay").onkeydown=e=>{if(e.key==="Enter")$("#play-sdelay").blur()};
 document.querySelectorAll(".sdl button").forEach(b=>hold(b,()=>sdSet(sdV+Number(b.dataset.d)),true));$("#play-sdz").onclick=()=>sdSet(0);
 $("#play-spos").addEventListener("input",()=>{$("#play-spos-l").textContent=$("#play-spos").value+"%"});
 $("#play-spos").addEventListener("change",()=>subAdj("sub_pos",parseInt($("#play-spos").value,10)));
-const kodiCmd=async(cmd,msg)=>{const j=await act({do:"playctl",cmd});if(j.ok&&msg)toast(msg);plPoll()};
+const kodiCmd=async(cmd,msg)=>{if(cmd==="to_kodi")await plFlush();else plDrop();const j=await act({do:"playctl",cmd});if(j.ok&&msg)toast(msg);plPoll()};
 $("#play-prev").onclick=()=>kodiCmd("prev");$("#play-next").onclick=()=>kodiCmd("next");$("#play-tokodi").onclick=()=>kodiCmd("to_kodi",tr("Going back to Kodi…"));
 $("#diag-get").onclick=async()=>{$("#diag-out").textContent=tr("Loading…");try{const r=await fetch("/api/diag?n="+Date.now(),{headers:AUTH,cache:"no-store"});const j=await r.json();$("#diag-out").textContent=(j.log||[]).join("\n")||tr("No events.")}catch(e){$("#diag-out").textContent=tr("Failed: {error}",{error:e.message})}};
-const plSkip=async d=>{if(PL&&PL.dur>0){await act({do:"playctl",cmd:"seek",pos:Math.max(0,Math.min(PL.dur-2,PL.pos+d))});plPoll()}};$("#play-bk").onclick=()=>plSkip(-10);$("#play-fw").onclick=()=>plSkip(10);
-$("#play-pos").addEventListener("input",()=>{plDrag=true});
-$("#play-pos").addEventListener("change",async()=>{plDrag=false;if(PL&&PL.dur>0){await act({do:"playctl",cmd:"seek",pos:$("#play-pos").value/1000*PL.dur});plPoll()}});
+// taps in a row add up and leave as a single request
+const plDrop=()=>{clearTimeout(plGoT);plGoT=0;plGoal=null};
+// the seek leaves before any later request, or the TV would do them in the wrong order
+function plFlush(){if(plGoT){clearTimeout(plGoT);plGoT=0;const g=plGoal;if(g&&PL&&PL.active&&PL.title===g.n)plSent=act({do:"playctl",cmd:"seek",pos:g.pos}).then(j=>{if(!j.ok&&plGoal===g)plGoal=null;plSent=null;plPoll();setTimeout(plPoll,1200)})}return plSent}
+function plGo(pos,ms){if(!PL||!(PL.dur>0))return;pos=Math.max(0,Math.min(PL.dur-2,pos));clearTimeout(plGoT);plGoal={pos,n:PL.title,t:Date.now()+8000};plGoT=setTimeout(plFlush,ms||0);plRender(PL)}
+const plSkip=d=>{if(PL)plGo(PL.pos+d,350)};$("#play-bk").onclick=()=>plSkip(-10);$("#play-fw").onclick=()=>plSkip(10);
+for(const e of["pointercancel","touchcancel"])$("#play-pos").addEventListener(e,()=>setTimeout(()=>{if(plDrag){plDrag=false;if(PL)plRender(PL)}},0));
+$("#play-pos").addEventListener("input",()=>{plDrag=true;if(PL&&PL.dur>0)$("#play-t1").textContent=plFmt($("#play-pos").value/1000*PL.dur)});
+$("#play-pos").addEventListener("change",()=>{plDrag=false;if(PL)plGo($("#play-pos").value/1000*PL.dur)});
 const scrVisible=()=>!document.hidden&&!$("#sh-scr").classList.contains("hide");sheetEnd["#sh-scr"]=()=>{scrLive=false;scrLiveBtn();setTimeout(wake,0)};
 function scrLiveBtn(){$("#scr-live").textContent=scrLive?tr("Stop"):tr("Live")}
 async function scrLoop(){const t0=Date.now(),g=++scrGen;
@@ -1075,7 +1090,10 @@ try{if(location.pathname==="/share"){const q=new URLSearchParams(QS0);let u=(q.g
   else toast(tr("The share did not bring a link for the TV"))}}catch(err){window.__fail&&window.__fail(tr("sharing"),err)}
 // keeps the screen on during the touchpad, the gyroscope and live view, or the phone would dim in the middle of it
 let wl=null;
-let wlBusy=false;async function wake(){if(wlBusy)return;wlBusy=true;let ok=true;const want=()=>!document.hidden&&(tab==="mouse"||scrLive||fSending);
+// Kodi looking for something, loading or with a question open. Five minutes at most, so that a forgotten phone does not stay lit
+let kWaT=0;function kWaits(){const s=tab==="kodi"&&kSt,p=s&&s.play;if(!s||!(p?p.buf:s.busy||s.dlg||s.kind==="progress")){kWaT=0;return false}kWaT=kWaT||Date.now();return Date.now()-kWaT<300000}
+setInterval(()=>{if(wl&&kWaT)wake()},15000);
+let wlBusy=false;async function wake(){if(wlBusy)return;wlBusy=true;let ok=true;const want=()=>!document.hidden&&(tab==="mouse"||scrLive||fSending||kWaits());
  try{if(want()&&!wl&&navigator.wakeLock){const l=wl=await navigator.wakeLock.request("screen");l.addEventListener("release",()=>{if(wl===l)wl=null})}
   else if(!want()&&wl){await wl.release();wl=null}}catch(_){wl=null;ok=false}
  wlBusy=false;if(ok&&!want()&&wl)wake()}
@@ -1122,12 +1140,12 @@ const apShown=()=>tab==="ctl"||tab==="mouse"&&mTo==="tv";
 function apUi(){const id=apId();if(AP.id!==id){AP={id,play:"",air:"",out:0,t:0};if(id)setTimeout(apAsk,0)}
  for(const b of $("#media").children){const m=b.dataset.m;b.classList.toggle("hide",!!AP.play&&(m==="stop"||m===(AP.play==="playing"?"play":"pause")))}return id}
 function apTap(m){if(AP.play&&(m==="play"||m==="pause")){AP.play=m==="play"?"playing":"paused";AP.t=Date.now()+2500;tvRow()}}
-let apBusy=false;
-async function apAsk(){if(apBusy||document.hidden||!apShown()||!apId())return;apBusy=true;let j=null;try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),8000);j=await api({do:"appstate"},ac.signal);clearTimeout(to)}catch(_){}apBusy=false;
+let apBusy=false,apT=0;
+async function apAsk(){if(apBusy||!(document.hidden?lkRun&&Date.now()-apT>9000:apShown()||lkRun)||!apId())return;apBusy=true;apT=Date.now();let j=null;try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),8000);j=await api({do:"appstate"},ac.signal);clearTimeout(to)}catch(_){}apBusy=false;
  if(!j||!j.ok||j.app!==AP.id)return;const air=j.air||"",play=air==="screen"?"":Date.now()>AP.t?j.play:AP.play;if(play!==AP.play||air!==AP.air){AP.play=play;AP.air=air;tvRow()}}
 setInterval(apAsk,3000);
 async function apExit(){const id=AP.id;if(!id||AP.out)return;buzz();const n=AP.out=Date.now();tvRow();const end=()=>{if(AP.out===n){AP.out=0;tvRow()}};if((await act({do:"closeapp",id})).ok)setTimeout(end,9000);else end()}
-function tvRow(){fitSoon();const up=!!S&&S.state==="ok",run=!!S&&S.cast.running&&(tab==="ctl"||tab==="mouse"),c=S&&(up||S.wake&&S.wake.use)&&S.screen,ok=!!(c&&c.pc),on=ok&&c.on,vid=PL&&PL.active,b=$("#tvrow-b"),show=!run&&ok&&up&&(tab==="mouse"&&mTo==="pc"||on&&(tab==="ctl"||tab==="mouse"));
+function tvRow(){fitSoon();lkSoon();const up=!!S&&S.state==="ok",run=!!S&&S.cast.running&&(tab==="ctl"||tab==="mouse"),c=S&&(up||S.wake&&S.wake.use)&&S.screen,ok=!!(c&&c.pc),on=ok&&c.on,vid=PL&&PL.active,b=$("#tvrow-b"),show=!run&&ok&&up&&(tab==="mouse"&&mTo==="pc"||on&&(tab==="ctl"||tab==="mouse"));
  const app=apUi(),ap=!show&&app&&apShown(),small=run&&!S.cast.live?tr("Not on the TV yet"):ap&&AP.play==="paused"?tr("Paused on the TV"):tr("On the TV now");
  $("#tvrow").classList.toggle("hide",!show&&!ap&&!run);document.body.classList.toggle("tvr",!!(show||ap||run));b.dataset.cast=run?"1":"";if($("#tvrow-s").textContent!==small)$("#tvrow-s").textContent=small;b.dataset.ap=ap?"1":"";
  $("#fgrow").classList.toggle("hide",!app);const x=$("#app-close");if(app){$("#fg-t").textContent=apName();x.disabled=!!AP.out;x.textContent=AP.out?tr("Leaving…"):tr("Exit");x.ariaLabel=tr("Exit {name}",{name:apName()})}
@@ -1217,9 +1235,9 @@ async function pwdAsk(){if($("#pwd-row").classList.contains("hide"))return;try{c
 sheetOn("#p-set",pwdAsk);
 $("#pc-pwd").onchange=async e=>{const on=e.target.checked,j=await pcDo({do:"pwdetect",on});if(!j.ok)e.target.checked=!on;else pwSync()};
 // Sends on release, or repeats after a short hold with the modifiers it started with. A finger that only scrolls the sheet sends nothing
-function pcHold(b,go){let tm=0,gen=0,ran=false;b.style.touchAction="manipulation";b.oncontextmenu=e=>e.preventDefault();
- b.addEventListener("pointerdown",e=>{if(e.button>0)return;ran=false;clearTimeout(tm);const my=++gen;tm=setTimeout(async()=>{ran=true;buzz();pcFlush();const m=pcTake();while(my===gen){await go(m);await new Promise(r=>setTimeout(r,60))}},400)});
- for(const e of["pointerup","pointercancel","pointerleave"])b.addEventListener(e,()=>{gen++;clearTimeout(tm);setTimeout(()=>{ran=false},350)});
+function pcHold(b,go){let tm=0,gen=0,ran=false,rt=0;b.style.touchAction="manipulation";b.oncontextmenu=e=>e.preventDefault();
+ b.addEventListener("pointerdown",e=>{if(e.button>0)return;ran=false;clearTimeout(rt);clearTimeout(tm);const my=++gen;tm=setTimeout(async()=>{ran=true;buzz();pcFlush();const m=pcTake();while(my===gen){await go(m);await new Promise(r=>setTimeout(r,60))}},400)});
+ for(const e of["pointerup","pointercancel","pointerleave"])b.addEventListener(e,()=>{gen++;clearTimeout(tm);clearTimeout(rt);rt=setTimeout(()=>{ran=false},350)});
  b.onclick=()=>{if(ran)return;buzz();go()}}
 // last field: 1 repeats while held; the others ignore the modifiers: 2 stays on the screen, 3 closes the sheet, 4 also goes with Alt, 5 goes on to the keyboard, as the next step is to type
 for(const [box,list] of [["pc-keys",[["Esc","escape"],["#back","backspace",tr("Erase"),1],["#up","up",tr("Up arrow"),1],["Enter","enter"],["Tab","tab"],["#left","left",tr("Left arrow"),1],["#down","down",tr("Down arrow"),1],["#right","right",tr("Right arrow"),1]]],
@@ -1296,13 +1314,15 @@ function kbState(kb,yt){const on=!!(kb&&kb.focus);$("#kbdot").className="dot"+(o
  $("#kbchip").classList.toggle("hide",!on);document.body.classList.toggle("kbc",on);fitSoon();
  if(on&&!kbFocus){$("#kb").value="";kbPrev=""}   // new field on the TV: start empty
  kbFocus=on}
-function render_apps(){if(!S)return;appsOld=tab!=="apps";if(appsOld)return;const q=winNorm($("#q").value.trim()),a=$("#apps"),tip=()=>{const t=el("foot",tr("Hold an app to add it to or remove it from the favorites."));t.style.cssText="grid-column:1/-1;text-align:center";a.append(t)};a.innerHTML="";let sec="",tipped=!!q;
+let apGo=null;const apGoes=i=>!!apGo&&apGo.id===i&&Date.now()<apGo.t;
+async function apOpen(i){if(apGoes(i))return;buzz();const g=apGo={id:i,t:Date.now()+(wkNeeds({do:"launch"})?80000:12000),was:!!(S.fg&&S.fg.id===i)},end=()=>{if(apGo===g){apGo=null;render_apps()}};render_apps();if((await act({do:"launch",id:i})).ok)setTimeout(end,g.was?0:6000);else end()}
+function render_apps(){if(!S)return;if(apGo&&!apGo.was&&S.fg&&S.fg.id===apGo.id&&S.state==="ok")apGo=null;appsOld=tab!=="apps";if(appsOld)return;const q=winNorm($("#q").value.trim()),a=$("#apps"),tip=()=>{const t=el("foot",tr("Hold an app to add it to or remove it from the favorites."));t.style.cssText="grid-column:1/-1;text-align:center";a.append(t)};a.innerHTML="";let sec="",tipped=!!q;
  for(const x of S.apps){if(q&&!winNorm(x.title).includes(q))continue;if(!x.fav&&!tipped){tipped=true;tip()}
   const g=x.fav?tr("Favorites"):x.rec?tr("Recent"):tr("All apps");
   if(!q&&g!==sec&&(sec||g!==tr("All apps"))){sec=g;const h=document.createElement("div");h.className="cap";h.style.gridColumn="1/-1";h.textContent=g;a.append(h)}
   const b=document.createElement("button");b.className="app"+(S.fg&&S.fg.id===x.id?" fg":"");
-  b.innerHTML=(x.icon?`<img loading="lazy" src="/icon/${encodeURIComponent(x.id)}?v=${x.icon}&t=${encodeURIComponent(T)}">`:`<div class="ph">${icon("apps")}</div>`)+`<span></span>`;b.querySelector("span").textContent=(x.fav?"★ ":"")+x.title;
-  let lp=0,t=0;b.onclick=async()=>{if(lp){lp=0;return}if(b._go)return;buzz();const n=b.querySelector("span"),was=n.textContent,end=()=>{b._go=0;n.textContent=was};b._go=1;n.textContent=tr("Opening…");if((await act({do:"launch",id:x.id})).ok)setTimeout(end,6000);else end()};   // hold to add to or remove from the favorites
+  b.innerHTML=(x.icon?`<img loading="lazy" src="/icon/${encodeURIComponent(x.id)}?v=${x.icon}&t=${encodeURIComponent(T)}">`:`<div class="ph">${icon("apps")}</div>`)+`<span></span>`;b.querySelector("span").textContent=apGoes(x.id)?tr("Opening…"):(x.fav?"★ ":"")+x.title;
+  let lp=0,t=0;b.onclick=()=>{if(lp){lp=0;return}apOpen(x.id)};   // hold to add to or remove from the favorites
   b.addEventListener("pointerdown",()=>{lp=0;t=setTimeout(()=>{lp=1;if(navigator.vibrate)navigator.vibrate(30);act({do:"fav",id:x.id}).then(j=>{if(j.ok)toast(x.fav?tr("Removed from the favorites"):tr("Added to the favorites"))})},650)});
   for(const ev of["pointerup","pointerleave","pointercancel"])b.addEventListener(ev,()=>clearTimeout(t));
   b.oncontextmenu=e=>e.preventDefault();a.append(b)}
@@ -1373,18 +1393,20 @@ function apply(s){S=s;applyTheme(s.theme);netDraw();const ok=s.state==="ok";
 function lostSet(v){if(lost===v)return;lost=v;document.body.classList.toggle("lost",!!v);$("#lostcard").classList.toggle("hide",!v);$("#lost-bar").classList.toggle("hide",v==="key");
  $("#losthd").textContent={off:tr("No contact with the computer"),sleep:tr("Computer suspended"),key:tr("This phone lost access")}[v]||"";
  $("#losttxt").textContent={off:tr("It may be suspended, turned off or on another network, or TV Cast may be closed. Trying again…"),sleep:tr("Wake it up to control it and the TV again."),key:standalone&&isIOS?tr("On the computer, open Phone. Delete this icon, read the new code with the camera and add it to the home screen again."):tr("On the computer, open Phone and read the new code with the camera.")}[v]||"";
- $("#lost-go").textContent=tr("Try again");offShow();fitSoon();cwSync();if(kSt&&kSt.kind==="list"){kFit();kDraw()}}
+ $("#lost-go").textContent=tr("Try again");lkSoon();offShow();fitSoon();cwSync();if(kSt&&kSt.kind==="list"){kFit();kDraw()}}
 function lostSoon(sleep){if(sleep)lostS=Date.now();if(!lostT)lostT=setTimeout(()=>lostSet(lostS?"sleep":"off"),sleep?1500:4000)}
 // what still arrives while the computer falls asleep does not count
 function lostEnd(){if(lostS&&Date.now()-lostS<6000)return;clearTimeout(lostT);lostT=lostS=0;lostSet("")}
-$("#lost-go").onclick=()=>{buzz();lostS=0;connect()};document.addEventListener("visibilitychange",()=>{if(!document.hidden&&lost)connect()});
-let mainEs=null,mainT=0,mainTm=0;addEventListener("pagehide",()=>{clearTimeout(mainTm);if(mainEs)mainEs.close();mainEs=null;if(kes)kes.close();kes=null;kOn=false;clearTimeout(kTm)});addEventListener("pageshow",e=>{if(e.persisted){if(!mainEs)connect();kLink()}});
-function connect(){clearTimeout(mainTm);if(mainEs)mainEs.close();mainT=Date.now();const es=mainEs=new EventSource("/api/events?t="+encodeURIComponent(T));es.addEventListener("ka",()=>{mainT=Date.now();lostEnd()});es.onmessage=e=>{mainT=Date.now();lostEnd();const was=S&&S.state;apply(JSON.parse(e.data));if(linked()&&was!==S.state)plPoll()};
+$("#lost-go").onclick=()=>{buzz();lostS=0;connect()};// back to the page: a connection that died in the background is changed at once, and again while the new one says nothing
+let mainN=0;const mainBack=n=>{const was=mainN;connect();if(n)setTimeout(()=>{if(!document.hidden&&mainN===was)mainBack(n-1)},1800)};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&(lost||!mainEs||Date.now()-mainT>17000))mainBack(3)});
+let mainEs=null,mainT=0,mainTm=0,mainQ=0;addEventListener("pagehide",()=>{clearTimeout(mainTm);if(mainEs)mainEs.close();mainEs=null;if(kes)kes.close();kes=null;kOn=false;clearTimeout(kTm)});addEventListener("pageshow",e=>{if(e.persisted){if(!mainEs)connect();kLink()}});
+function connect(){clearTimeout(mainTm);if(mainEs)mainEs.close();mainT=Date.now();const es=mainEs=new EventSource("/api/events?t="+encodeURIComponent(T));es.addEventListener("ka",()=>{mainN++;mainT=Date.now();lostEnd()});es.onmessage=e=>{mainN++;mainT=Date.now();lostEnd();const was=S&&S.state;apply(JSON.parse(e.data));if(linked()&&was!==S.state)plPoll()};
  es.onerror=()=>{if(mainEs!==es)return;$("#dot").className="dot err";stSet(tr("No connection to the computer…"));if(lost!=="key")lostSoon();es.close();mainEs=null;clearTimeout(mainTm);
   const again=()=>{if(!mainEs){clearTimeout(mainTm);mainTm=setTimeout(connect,2500)}},ac=new AbortController(),to=setTimeout(()=>ac.abort(),5000);
-  fetch("/api/state",{headers:AUTH,signal:ac.signal}).then(r=>{if(r.status===401||r.status===403){if(!mainEs){clearTimeout(lostT);lostT=lostS=0;stSet(tr("This phone lost access"));lostSet("key")}}else again()}).catch(again).finally(()=>clearTimeout(to))}}
+  fetch("/api/state",{headers:AUTH,signal:ac.signal}).then(r=>{if(r.status===401||r.status===403){if(!mainEs){clearTimeout(lostT);lostT=lostS=0;stSet(tr("This phone lost access"));lostSet("key")}}else if(r.ok&&Date.now()-mainQ>10000){mainQ=Date.now();if(!mainEs)connect()}else again()}).catch(again).finally(()=>clearTimeout(to))}}
 // the server speaks at least every 15 s: longer silence means the connection died without closing
-setInterval(()=>{if(document.hidden)return;const t=Date.now();if(mainEs&&t-mainT>40000)connect();if(kes&&t-kT0>20000){kes.close();kes=null;kOn=false;kLink()}},5000);
+setInterval(()=>{if(document.hidden&&!lkRun)return;const t=Date.now();if(mainEs&&t-mainT>40000)connect();if(kes&&t-kT0>20000){kes.close();kes=null;kOn=false;kLink()}},5000);
 window.__s="kodi";
 // Kodi: the list on its screen, live. A tap opens in Kodi; holding opens the item menu
 let kes=null,kG=null,kSt=null,kIt={},kAsk=new Set(),kMsg=null,kTouch=0,kOn=false,kTm=0,kM="row",kC=1,kH=54,kW=0,kPad=false,kCur=null,kO=0,kLong=false,kBare=false,kSeekT=0,kT0=0;
@@ -1521,7 +1543,7 @@ for(const ev of["pointerdown","touchmove","wheel"])$("#k-list").addEventListener
 let kInT=0,kTx=null,kTxP=null;const kSendText=done=>{clearTimeout(kInT);if(done||!kTx||!kTx.done)kTx={cmd:"text",text:$("#k-in").value,done};return kTxP=kTxP||(async()=>{while(kTx){const o=kTx;kTx=null;await kDo(o)}kTxP=null})()},kTxOff=()=>{clearTimeout(kInT);kTx=null};
 $("#k-in").oninput=e=>{clearTimeout(kInT);kInT=setTimeout(()=>kSendText(false),150)};
 $("#k-in").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();kSendText(true)}};$("#k-no").onclick=()=>{kTxOff();kKey("back")};$("#k-ok").onclick=()=>kSendText(true);
-function kApply(d,now){const s0=d.st;kLast=d;
+function kApply(d,now){const s0=d.st;kLast=d;setTimeout(wake,0);
  // the Kodi menu goes through an empty screen when it opens: wait a moment before changing what is visible
  if(!now&&d.on&&s0&&s0.kind==="focus"&&!s0.info&&kSt&&kSt.kind==="list"&&d.g!==kG){clearTimeout(kHt);kHt=setTimeout(()=>{kHt=0;if(kLast===d)kApply(d,true)},kCx&&kCx.wait?3400:300);return}
  clearTimeout(kHt);kHt=0;
@@ -1547,7 +1569,7 @@ function kApply(d,now){const s0=d.st;kLast=d;
  kRecent(d);kDown(d);$("#k-list").classList.toggle("hide",k!=="list");$("#k-btns").classList.toggle("hide",k!=="buttons"||stg);$("#k-btns").classList.add("menu");$("#k-text").classList.toggle("hide",k!=="text");
  if(k==="list"){kFit();const changed=kMode();if(keep){kBox();$("#k-list").scrollTop=keep}if(fresh&&!isBack||changed||!old||old.kind!=="list"||(old.cur!==s.cur&&Date.now()-kTouch>1500))kSee();kDraw()}else $("#k-view").classList.add("hide");
  const I=$("#k-info");I.classList.toggle("hide",!(s&&s.info));if(s&&s.info){const j=JSON.stringify(s.info);if(I._s!==j){I._s=j;kCard(s.info,I)}}
- if(kCur!==null&&kIt[kCur]&&d.items[kCur])kSheet(kCur);kOpts(s);kPadShow();$("#k-side").classList.toggle("hide",!s);{const dl=!!(s&&s.dlg&&k!=="play");$("#k-up").classList.toggle("hide",!s||dl);$("#k-dots").classList.toggle("hide",!s||dl)}$("#k-close").classList.toggle("hide",!(s&&s.dlg&&k!=="play"&&k!=="text"));cwSync()
+ if(kCur!==null&&kIt[kCur]&&d.items[kCur])kSheet(kCur);kOpts(s);kPadShow();$("#k-side").classList.toggle("hide",!s);{const dl=!!(s&&s.dlg&&k!=="play");$("#k-up").classList.toggle("hide",!s||dl||k==="play"&&!!(s.play&&s.play.tv));$("#k-dots").classList.toggle("hide",!s||dl)}$("#k-close").classList.toggle("hide",!(s&&s.dlg&&k!=="play"&&k!=="text"));cwSync()
  if(k==="buttons"){const B=$("#k-btns");if(fresh){B.innerHTML="";for(const [i,t] of s.buttons){const x=document.createElement("button");{const z=document.createElement("span");z.textContent=t;x.append(z)}x.dataset.i=i;x.onclick=()=>{kPend();kDo({cmd:"btn",g:kG,i})};B.append(x)}}
   for(const x of B.children)x.classList.toggle("on",+x.dataset.i===s.cur)}
  if(k==="text"&&(fresh||!old)){const e=$("#k-in");e.type=s.hidden?"password":"text";e.inputMode=s.num?"numeric":"text";e.value=s.text;e.focus()}
@@ -1849,6 +1871,41 @@ for(const [k,t,v,l] of [["esc","Esc","\x1b"],["tab","Tab","\t"],["ctrl","Ctrl"],
  else if(k==="end")b.onclick=()=>{buzz();if(sure(b,tr("End")))act({to:"pc",do:"term",op:"close"});else if(Date.now()-b._sure.t<100)toast(tr("Tap again to end the terminal and what runs in it"))};
  else if(/^[ABCD]$/.test(v))hold(b,go,true);else b.onclick=()=>{buzz();go()};$("#tm-k").append(b)}
 tmCtrl(false);
+window.__s="lock screen";
+// a phone only shows the card of a page that plays sound: a tone too low to be heard plays while the TV shows something
+const lkCan="mediaSession" in navigator&&"MediaMetadata" in window,lkSet=()=>lkCan&&lsGet("tvlock")==="1";
+let lkA=null,lkCut=false,lkKey="",lkGone=0,lkAlt=false;function lkSoon(){clearTimeout(lkT);lkT=setTimeout(()=>lkSync(),0)}
+function lkNow(){if(!S||S.state!=="ok"||!S.fg||lost==="sleep"||lost==="key")return null;const p=PL&&PL.active&&!PL.held?PL:null,id=!p&&apId(),pc=S.screen&&S.screen.on;
+ if(p){const e=kRec.find(x=>x[3]&&x[3]!=="?"&&p.title&&p.title.includes(x[1])),it=kSt&&kSt.play&&kSt.play.title===p.title&&kSt.item,k=it&&it[2]&&it[2]!=="?"?it[2]:e&&e[3];return{t:p.title||tr("Video"),paused:p.state==="PAUSED",pos:p.pos,dur:p.dur,img:k?"/api/kodi/art/"+k+"?v=2&":""}}
+ if(id){const x=S.apps.find(a=>a.id===id);return{t:apName(),paused:AP.play==="paused",img:x&&x.icon?`/icon/${encodeURIComponent(id)}?v=${x.icon}&`:""}}
+ return{t:S.cast.running?tr("Computer screen"):pc?tr("Computer"):S.fg.title||"TV"}}
+function lkPP(){if(!lkNow())return;if(PL&&PL.active&&!PL.held){if(PL.kind!=="image")$("#play-pp").onclick()}else if(apId()){const m=AP.play?AP.play==="paused"?"play":"pause":(lkAlt=!lkAlt)?"pause":"play";apTap(m);act({do:"media",cmd:m})}else if(S.screen&&S.screen.on&&pAuth)pcKey("playpause")}
+// one step of the TV is too little for a button that does not repeat
+const lkVol=async k=>{if(!lkNow())return;await act({do:"key",name:k});act({do:"key",name:k})};
+const lkActs={play:lkPP,pause:lkPP,previoustrack:()=>lkVol("VOLUMEDOWN"),nexttrack:()=>lkVol("VOLUMEUP"),seekto:e=>plGo(e.seekTime),stop:()=>{lkCut=true;lkEnd()}};
+function lkTone(){const r=8000,n=r*20,b=new ArrayBuffer(44+n*2),v=new DataView(b),w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};w(0,"RIFF");v.setUint32(4,36+n*2,true);w(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,r,true);v.setUint32(28,r*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,n*2,true);
+ for(let i=0;i<n;i++)v.setInt16(44+i*2,Math.round(30*Math.sin(2*Math.PI*30*i/r)),true);return URL.createObjectURL(new Blob([b],{type:"audio/wav"}))}
+function lkPlay(){if(!lkA){lkA=new Audio(lkTone());lkA.loop=true;lkA.onplaying=()=>{lkRun=true;lkKey="";lkSoon()};lkA.onpause=()=>{if(lkRun){lkCut=true;lkEnd()}}}      // a call or another app took the sound: it only comes back with a tap here
+ if(!lkA.paused)return;try{if(navigator.audioSession)navigator.audioSession.type="playback"}catch(_){}lkA.play().catch(()=>{})}
+function lkEnd(){clearTimeout(lkGone);lkGone=0;if(!lkA||!lkKey&&lkA.paused)return;lkRun=false;lkA.pause();lkKey="";const m=navigator.mediaSession;m.metadata=null;m.playbackState="none";for(const k in lkActs)try{m.setActionHandler(k,null)}catch(_){}try{if(navigator.audioSession)navigator.audioSession.type="auto"}catch(_){}}
+// the TV closes the connection for a moment now and then, so the card waits for it
+function lkSync(){const on=lkSet(),n=on?lkNow():null,wait=on&&!n&&lkRun&&!!S&&lost!=="sleep"&&lost!=="key"&&(S.state==="err"||S.state==="busy"||S.state==="ok"&&!S.fg);if(!n&&!wait){lkEnd();return}
+ if(lost||wait){if(!lkGone)lkGone=setTimeout(lkEnd,lost?120000:60000)}else{clearTimeout(lkGone);lkGone=0}
+ if(wait){const o=navigator.mediaSession.metadata;if(o&&lkKey!=="wait"){lkKey="wait";o.artist=S.status}return}
+ if(!lkRun){if(!lkCut&&!lost)lkPlay();return}
+ const m=navigator.mediaSession,artist=lost?tr("No contact with the computer"):S.mute?tr("TV muted"):tr("TV volume: {n}",{n:S.volume}),src=n.img?n.img+"t="+encodeURIComponent(T):"/pwa/512.png?t="+encodeURIComponent(T),k=JSON.stringify([n.t,artist,src]);
+ if(!lkKey)for(const a in lkActs)try{m.setActionHandler(a,lkActs[a])}catch(_){}
+ if(k!==lkKey){lkKey=k;m.metadata=new MediaMetadata({title:n.t,artist,album:"TV Cast",artwork:[{src}]})}
+ m.playbackState=n.paused?"paused":"playing";try{m.setPositionState(n.dur>0?{duration:n.dur,position:Math.max(0,Math.min(n.pos,n.dur)),playbackRate:1}:{duration:Infinity,position:0,playbackRate:1})}catch(_){}}
+if(lkCan){$("#ls-row").classList.remove("hide");$("#ls-on").checked=lkSet();$("#ls-on").onchange=e=>{lsSet("tvlock",e.target.checked?"1":"");lkCut=false;lkSync()};
+ document.addEventListener("click",()=>{if(!lkRun&&lkSet()&&!lost&&lkNow()&&![...document.querySelectorAll("video,audio")].some(e=>!e.paused)){lkCut=false;lkPlay()}},true);
+ document.addEventListener("play",e=>{if(e.target!==lkA&&lkRun)lkA.pause()},true)}      // a file being seen on the phone
+// TV Cast was updated: a page that stayed open loads again when nobody is using it
+let pgT=Date.now(),pgBack=0,pgOn=0;for(const e of["pointerdown","pointermove","pointerup","keydown"])addEventListener(e,()=>{pgT=Date.now()},{capture:true,passive:true});
+for(const e of["touchstart","touchend","touchcancel"])addEventListener(e,x=>{pgOn=x.touches.length;pgT=Date.now()},{capture:true,passive:true});
+const pgFree=()=>!pgOn&&!mHeld&&!fClip&&!fUndo&&!Object.keys(sheetEl).length&&!fTask&&!fSending&&!fSel&&!lkRun&&![...document.querySelectorAll("input,textarea")].some(e=>e.offsetWidth&&(e===document.activeElement||/^(text|url|search|password)$/.test(e.type)&&e.value));
+function pgNew(){const n=S&&S.page,t=Date.now();if(!n||!window.PAGE||n===PAGE||document.hidden||lost||!mainEs||t-pgT<20000&&!(pgBack>pgT&&t-pgBack<8000)||!pgFree())return;try{if(sessionStorage.getItem("tvpg")===n)return;sessionStorage.setItem("tvpg",n)}catch(_){return}if(T)location.replace("/?t="+encodeURIComponent(T)+"&r="+n+location.hash);else location.reload()}
+setInterval(pgNew,3000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pgBack=Date.now()});
 window.__s="connecting";
 cwGo=true;cwSync();connect();window.__s="ready";
 {let h=location.hash.slice(1);if(!/^(ctl|kodi|mouse|apps|cast|files)$/.test(h))h=(lsGet("tvtab")||"").replace("set","")||"ctl";const b=document.querySelector('nav button[data-tab="'+h+'"]')||document.querySelector("nav button");b._ini=1;b.click();b._ini=0}
