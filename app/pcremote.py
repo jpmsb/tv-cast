@@ -63,6 +63,7 @@ else if (A.op === "leave") {
     if (!w.fullScreen) { if (o.max) w.setMaximize(true, true); else w.frameGeometry = {x: o.g[0], y: o.g[1], width: o.g[2], height: o.g[3]}; }
     if (o.min) w.minimized = true;
   }
+  if (A.all && nb) for (const w of list()) if (w.output === TV) workspace.sendClientToScreen(w, nb);
 }
 R.n = A.n;
 callDBus("@TO@", "/tvcast", "local.tvcast.Pc", "reply", JSON.stringify(R));
@@ -247,7 +248,7 @@ class PcControl:
         with self.wlock: self.p.stdin.write(json.dumps(cmd) + "\n"); self.p.stdin.flush()
 
     def screen(self, op, timeout=4, **kw):
-        """Windows and cursor on the TV screen: "enter" takes the cursor there, "bring" takes the window `id`, "leave" returns what was taken. "list" and "show", which only brings the window to the front, also work without the TV."""
+        """Windows and cursor on the TV screen: "enter" takes the cursor there, "bring" takes the window `id`, "leave" returns what was taken, or every window with `all`. "list" and "show", which only brings the window to the front, also work without the TV."""
         out = self.tv_out()
         if not out and op not in ("list", "show"): return {"ok": False, "error": tr("The computer is not connected to the TV with the HDMI cable")}
         if not self.ready: return {"ok": False, "error": self.error or tr("The computer control is off")}
@@ -450,13 +451,14 @@ def helper():
                 ans(r)
             kwin("bring", brought, tv=tv, id=c["id"])
         elif op == "leave":
-            back = list(olds.values()); olds.clear(); geo.clear()
-            def left(r):                     # the cursor also goes back, because new programs open on its screen
-                if r.get("ok") and r.get("nb"):
+            back = list(olds.values())
+            def left(r):                     # with the same picture on both there is no other screen, and all this waits for it. The cursor also goes back, because new programs open on its screen
+                if r.get("ok") and not r.get("nb"): return ans(r)
+                if r.get("ok"):
                     (x, y), (gx, gy, gw, gh), (nx, ny, nw, nh) = r["cur"], r["tv"], r["nb"]; h = home or (nx + nw / 2, ny + nh / 2)
                     if gx <= x < gx + gw and gy <= y < gy + gh: rd.NotifyPointerMotion(sess, none, h[0] - x, h[1] - y)
-                home.clear(); ans(r)
-            kwin("leave", left, tv=tv, olds=back)
+                olds.clear(); geo.clear(); home.clear(); ans(r)
+            kwin("leave", left, tv=tv, olds=back, all=c.get("all", False))
         elif op == "show": olds.pop(c["id"], None); kwin("show", ans, tv=tv, id=c["id"])
         else: kwin("list", ans, tv=tv)
 
