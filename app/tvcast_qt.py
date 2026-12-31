@@ -1097,7 +1097,7 @@ class ScreenDialog(QDialog):
 class ScreensDialog(QDialog):
     """How the screens of the computer are used. Each change goes back by itself if nobody confirms it."""
     def __init__(self, win):
-        super().__init__(win); self.win = win; self.setWindowTitle(tr("Screens")); self.setMinimumWidth(420); v = QVBoxLayout(self); v.setContentsMargins(18, 16, 18, 14); v.setSpacing(10); self.box = {}; f = QFormLayout(); self.end = 0.0
+        super().__init__(win); self.win = win; self.setWindowTitle(tr("Screens")); self.setMinimumWidth(420); v = QVBoxLayout(self); v.setContentsMargins(18, 16, 18, 14); v.setSpacing(10); self.box = {}; f = QFormLayout(); self.end = 0.0; self.asked = 0
         for k, name, items in (("use", tr("Use"), (("both", tr("Both screens")), ("same", tr("Same picture on both")), ("tv", tr("TV only")), ("pc", tr("Computer only")))),
                                ("side", tr("Position of the TV"), (("left", tr("On the left")), ("right", tr("On the right")), ("above", tr("Above the screen of the computer")), ("below", tr("Below the screen of the computer")))),
                                ("main", tr("Main screen"), (("tv", "TV"), ("pc", tr("Computer")))), ("size", tr("Size of the items on the TV"), (("small", tr("Smaller")), ("normal", tr("Normal")), ("large", tr("Larger"))))):
@@ -1111,7 +1111,10 @@ class ScreensDialog(QDialog):
 
     def run(self, fn, *a):
         for c in self.box.values(): c.setEnabled(False)
-        def work(): r = fn(*a); ui(self.show_state, r if r["ok"] else self.win.screens.state(), r.get("error", ""))
+        self.asked += 1; n = self.asked
+        def show(*r):
+            if n == self.asked: self.show_state(*r)          # an answer that took longer does not replace a newer one
+        def work(): r = fn(*a); ui(show, r if r["ok"] else self.win.screens.state(), r.get("error", ""))
         bg(work)
 
     def show_state(self, s, text=""):
