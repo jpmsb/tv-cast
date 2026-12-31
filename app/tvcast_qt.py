@@ -1281,7 +1281,8 @@ class Win(QMainWindow):
             cap = QLabel(title); cap.setObjectName("cap"); kl.addWidget(cap); kl.addWidget(d, 1 if d is self.mousedlg else 0)
         self.padon = QCheckBox(tr("Control the TV with a game controller")); self.padon.clicked.connect(self.set_gamepad); self.padinfo = QLabel(); self.padinfo.setObjectName("cap"); self.padinfo.setWordWrap(True); self.padinfo.setMinimumHeight(38)
         self.padon.setToolTip(tr("Directional pad or left stick: arrows\nLower button: OK\nRight button: Back\nRight stick: cursor\nUpper triggers: volume\nLower triggers: rewind and forward\nMenu button: Menu\nCenter button: Home"))
-        kl.addWidget(self.padon); kl.addWidget(self.padinfo)
+        self.padfirst = QCheckBox(tr("Give priority to the TV")); self.padfirst.setToolTip(tr("With an app on the TV, a game that is open does not receive the buttons")); self.padfirst.clicked.connect(self.set_gamepad_first)
+        kl.addWidget(self.padon); kl.addWidget(self.padfirst); kl.addWidget(self.padinfo)
         self.km_tab = self.scrolled(km); self.tabs.addTab(self.km_tab, QIcon.fromTheme("input-keyboard"), tr("Keyboard/mouse"))
         self.airrx = airrecv.AirReceiver(lambda: ui(self._airrx_changed))
         self.rxtab = ReceiveWidget(self); self.tabs.addTab(self.scrolled(self.rxtab), QIcon.fromTheme("network-wireless"), tr("Receive"))
@@ -1744,8 +1745,13 @@ class Win(QMainWindow):
         if save: self._save()
         self.pad_changed()
 
+    def set_gamepad_first(self, on, save=True):
+        self.pad.pads.first = bool(on)
+        if save: self._save()
+        self.pad_changed()
+
     def pad_changed(self):
-        self.padon.setChecked(self.pad.on); self.padinfo.setText(self.pad.text()); self.refresh_tray(); self._web_changed()
+        self.padon.setChecked(self.pad.on); self.padfirst.setChecked(self.pad.pads.first); self.padfirst.setEnabled(self.pad.on); self.padinfo.setText(self.pad.text()); self.refresh_tray(); self._web_changed()
 
     def pad_wake(self):
         if not self.wake.going and (e := self.wake.asked_on()): self.say_toast(e)
@@ -2095,7 +2101,7 @@ class Win(QMainWindow):
         try:
             self.onpower, self.onpower_label = str(d.get("onpower") or ""), str(d.get("onpower_label") or ""); self.fill_onpower()
             self.wake.open, self.wake.use = d.get("wake_open") is True, d.get("wake_use") is True; self.wkopen.setChecked(self.wake.open); self.wkuse.setChecked(self.wake.use)
-            self.set_gamepad(d.get("gamepad") is True, False)
+            self.set_gamepad_first(d.get("gamepad_first") is True, False); self.set_gamepad(d.get("gamepad") is True, False)
             self.pc_pref = d.get("pcctl") is True; f = d.get("pcfavs"); self.pc_favs = [i for i in f if isinstance(i, str)][:24] if isinstance(f, list) else None; self.pw_pref = d.get("pwdetect") is True; self.a11y_mine = d.get("a11y_mine") is True; self.files_pref = d.get("files") is True; self.term_pref = d.get("term") is True
             d = migrate_source(d)
             if d.get("encv") != 2: d = {**d, "enc": 1}   # the GPU became the default
@@ -2123,7 +2129,7 @@ class Win(QMainWindow):
     def _save(self):
         # Mirroring asked by the phone changes these controls for a while. What the user chose is what gets saved.
         mon, custom, transp, audio, enc = getattr(self, "_mirror_prev", None) or (self.mon.currentIndex(), self.custom.currentText(), self.transp.currentIndex(), self.audio.isChecked(), self.encsel.currentIndex())
-        tvcast.save_cfg(gui={"srcv": 2, "encv": 2, "pcctl": self.pc_pref, "pcfavs": self.pc_favs, "pwdetect": self.pw_pref, "a11y_mine": self.a11y_mine, "files": self.files_pref, "term": self.term_pref, "onpower": self.onpower, "onpower_label": self.onpower_label, "wake_open": self.wake.open, "wake_use": self.wake.use, "gamepad": self.pad.on, "mon": mon, "custom": custom, "preset": self.preset.currentIndex(),
+        tvcast.save_cfg(gui={"srcv": 2, "encv": 2, "pcctl": self.pc_pref, "pcfavs": self.pc_favs, "pwdetect": self.pw_pref, "a11y_mine": self.a11y_mine, "files": self.files_pref, "term": self.term_pref, "onpower": self.onpower, "onpower_label": self.onpower_label, "wake_open": self.wake.open, "wake_use": self.wake.use, "gamepad": self.pad.on, "gamepad_first": self.pad.pads.first, "mon": mon, "custom": custom, "preset": self.preset.currentIndex(),
                              "width": self.width.currentIndex(), "kbps": self.kbps.value(), "fps": self.fps.value(),
                              "audio": audio, "transp": transp, "enc": enc,
                              "split": self.split.isChecked(), "abr": self.abr.isChecked(), "autostart": self.autostart.isChecked(),
