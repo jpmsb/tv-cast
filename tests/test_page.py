@@ -217,6 +217,66 @@ class PageTest(WebCase):
         self.assertTrue(self.js("(mainEs===null)")); self.js("fetch=real;EventSource=ES;$('#lost-go').click()"); self.until(f"({head})===''"); self.assertFalse(self.js("document.body.classList.contains('lost')"))
         self.js("lostSoon(true)"); self.until(f"({head})==='Computer suspended'"); self.js("lostS=Date.now()-9000;lostEnd()"); self.assertEqual(self.js(head), "")
 
+    def test_quick_taps_are_sent_once_each(self):
+        x, y = self.js("(b=>[b.x+b.width/2,b.y+b.height/2])(document.querySelectorAll('#dpad button')[3].getBoundingClientRect())"); self.cdp("Emulation.setTouchEmulationEnabled", enabled=True)
+        for gap in (.12, .3, .32, .12, .3): self.cdp("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x, "y": y}]); time.sleep(.08); self.cdp("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[]); time.sleep(gap)
+        time.sleep(.3); self.assertEqual(sum(c.get("do") == "key" for c in self.core.calls), 5)
+
+    def video(self, **k):
+        self.pl = {"active": True, "state": "PLAYING", "kind": "video", "title": "Film", "pos": 600, "dur": 7200, "held": False, **k}; self.core.play_state = lambda: dict(self.pl); self.js("plPoll();0"); self.until("!!PL&&PL.active"); self.core.calls.clear()
+
+    def ctl(self): return [(c["cmd"], c.get("pos")) for c in self.core.calls if c.get("do") == "playctl"]
+
+    def test_pause_shows_before_the_tv_confirms(self):
+        self.video(); self.js("$('#play-pp').onclick();0"); self.assertEqual(self.js("PL.state"), "PAUSED"); time.sleep(.4); self.js("plPoll()"); self.assertEqual(self.js("PL.state"), "PAUSED")
+        self.js("$('#play-pp').onclick();0"); time.sleep(.3); self.assertEqual([c for c, _ in self.ctl()], ["pause", "play"])
+        self.core.reply = {"ok": False}; self.js("$('#play-pp').onclick()"); self.assertEqual(self.js("PL.state"), "PLAYING")
+
+    def test_skips_in_a_row_add_up(self):
+        self.video(); self.js("for(let i=0;i<3;i++)$('#play-fw').onclick();0"); self.assertEqual(self.js("$('#play-t1').textContent"), "10:30"); time.sleep(.6); self.assertEqual(self.ctl(), [("seek", 630)]); self.js("plPoll()"); self.assertEqual(self.js("PL.pos"), 630)
+        self.pl["pos"] = 631; self.js("plPoll()"); self.assertTrue(self.js("plGoal===null&&PL.pos===631"))
+
+    def test_a_skip_leaves_before_the_pause_that_follows(self):
+        self.video(); self.js("$('#play-fw').onclick();$('#play-pp').onclick();0"); time.sleep(.6); self.assertEqual(self.ctl(), [("seek", 610), ("pause", None)])
+        self.js("plAsk=plGoal=null;plPoll()"); self.core.calls.clear(); self.js("$('#play-pp').onclick();$('#play-fw').onclick();0"); time.sleep(.6); self.js("plPoll()"); self.assertEqual(self.js("PL.state"), "PAUSED")
+        self.js("plAsk=plGoal=null;plPoll()"); self.core.calls.clear(); self.js("$('#play-fw').onclick();kodiCmd('next');0"); time.sleep(.6); self.assertEqual(self.ctl(), [("next", None)])
+        self.video(held=True); self.js("for(let i=0;i<3;i++)$('#play-fw').onclick();0"); time.sleep(.6); self.assertEqual(self.ctl(), [("seek", 630)])
+
+    def test_dragging_the_video_shows_where_it_will_land(self):
+        self.video(); go = lambda e: self.js(f"(b=>{{b.value=500;b.dispatchEvent(new Event('{e}'))}})($('#play-pos'))"); go("input"); self.assertEqual(self.js("$('#play-t1').textContent"), "1:00:00"); self.js("plPoll()"); self.assertEqual(self.js("$('#play-t1').textContent"), "1:00:00")
+        go("change"); time.sleep(.3); self.js("plPoll()"); self.assertEqual(self.js("[$('#play-t1').textContent,$('#play-pos').value]"), ["1:00:00", "500"]); self.assertEqual(self.ctl(), [("seek", 3600)])
+
+    def test_the_reason_a_link_failed_stays_in_the_sheet(self):
+        self.core.reply = {"ok": False, "error": "Refused"}; self.js("sheetOpen('#sh-link');plSend('Look: https://a.b/c now')"); self.assertEqual(self.js("$('#play-err').textContent"), "Refused"); self.assertEqual([c["url"] for c in self.core.calls if c.get("do") == "play"], ["https://a.b/c"])
+        self.core.reply = {"ok": True}; self.js("plSend('https://a.b/c')"); self.assertEqual(self.js("$('#play-err').textContent"), "")
+
+    def test_an_app_being_opened_says_so_until_the_tv_shows_it(self):
+        self.js("document.querySelector('nav button[data-tab=apps]').click();window.L=['p','q'].map(id=>({id,title:id}));apply({...S,apps:L})"); n = "[...document.querySelectorAll('#apps .app span')].map(e=>e.textContent)"
+        self.js("document.querySelectorAll('#apps .app')[1].click();apply({...S,apps:[L[1],L[0]]});document.querySelectorAll('#apps .app')[0].click()"); self.assertEqual(self.js(n), ["Opening…", "p"]); time.sleep(.3); self.assertEqual(sum(c.get("do") == "launch" for c in self.core.calls), 1)
+        self.js("apply({...S,fg:{id:'q',title:'q'}})"); self.assertEqual(self.js(n), ["q", "p"])
+        self.js("const b=()=>document.querySelector('#apps .fg').click();b();b()"); self.assertEqual(self.js(n)[0], "Opening…"); time.sleep(.3); self.assertEqual(self.js(n)[0], "q"); self.assertEqual(sum(c.get("do") == "launch" for c in self.core.calls), 2)
+
+    def test_a_dead_connection_is_replaced_when_the_page_comes_back(self):
+        self.js("window.old=mainEs;mainT=Date.now()-20000;document.dispatchEvent(new Event('visibilitychange'))"); self.assertTrue(self.js("mainEs!==old")); self.until("mainN>1", 3)
+        self.js("mainQ=0;window.old=mainEs;mainEs.onerror();0"); self.until("!!mainEs&&mainEs!==old&&!$('#dot').className.includes('err')", 1.5)
+
+    def test_an_old_page_loads_again_when_nobody_uses_it(self):
+        self.js("window.mark=1;S.page='other';pgNew()"); self.assertEqual(self.js("window.mark"), 1); self.js("pgT=Date.now()-30000;sheetOpen('#sh-link');pgNew()"); time.sleep(.5); self.assertEqual(self.js("window.mark"), 1)
+        self.js("sheetClose('#sh-link');fClip={op:'move',p:[]};0"); time.sleep(.5); self.js("pgT=Date.now()-30000;pgNew()"); time.sleep(.3); self.assertEqual(self.js("window.mark"), 1); self.js("fClip=null;pgT=Date.now()-30000;S.page='other';pgNew();0"); self.until("window.mark===undefined&&document.readyState==='complete'&&!!S", 6); self.assertTrue(self.js("S.page===PAGE"))
+
+    def test_the_arrow_does_not_end_the_film_of_the_tv(self):
+        self.js("kLink=()=>{};document.querySelector('nav button[data-tab=kodi]').click();window.st=tv=>({kind:'play',title:'',path:'',head:'',body:'',focus:'',busy:false,dlg:false,n:0,cur:0,btns:[],lists:[],buttons:[],trail:[],play:{title:'F',pos:1,dur:9,paused:false,buf:false,tv}});window.k=tv=>kApply({on:true,app:'on',g:9,msg:[0,''],items:{},st:st(tv)},true);0"); hid = "$('#k-up').classList.contains('hide')"
+        self.js("k(true)"); self.assertTrue(self.js(hid)); self.js("k(false)"); self.assertFalse(self.js(hid)); self.assertFalse(self.js("kWaits()")); self.js("kSt.busy=true;kSt.play=null"); self.assertTrue(self.js("kWaits()")); self.js("kWaT=Date.now()-301000"); self.assertFalse(self.js("kWaits()"))
+
+    def test_lock_screen_card(self):
+        self.js("window.M=navigator.mediaSession;window.H={};M.setActionHandler=(k,f)=>{H[k]=f};apply({...S,apps:[{id:'x',title:'Netflix'}],fg:{id:'x',title:'Netflix'}})"); self.assertFalse(self.js("$('#ls-row').classList.contains('hide')||lkRun||!!M.metadata"))
+        self.cdp("Runtime.evaluate", expression="$('#ls-on').click()", userGesture=True); self.until("lkRun&&!!M.metadata", 4); self.assertEqual(self.js("[M.metadata.title,M.metadata.artist,M.playbackState]"), ["Netflix", "TV volume: 9", "playing"]); self.core.calls.clear()
+        self.js("H.nexttrack()"); time.sleep(.3); self.assertEqual([c["name"] for c in self.core.calls if c.get("do") == "key"], ["VOLUMEUP"] * 2); self.js("AP.play='playing';H.pause();0"); time.sleep(.3); self.assertEqual([c["cmd"] for c in self.core.calls if c.get("do") == "media"], ["pause"]); self.assertEqual(self.js("M.playbackState"), "paused")
+        self.js("apply({...S,volume:12})"); time.sleep(.1); self.assertEqual(self.js("M.metadata.artist"), "TV volume: 12"); self.video(); time.sleep(.1); self.assertEqual(self.js("M.metadata.title"), "Film"); self.js("H.seekto({seekTime:900});0"); time.sleep(.3); self.assertEqual(self.ctl(), [("seek", 900)])
+        self.js("apply({...S,state:'err',status:'Reconnecting',fg:null})"); time.sleep(.1); self.assertEqual(self.js("[lkRun,M.metadata.artist]"), [True, "Reconnecting"]); self.js("apply({...S,state:'ok',fg:{id:'x',title:'X'}})"); time.sleep(.1); self.assertEqual(self.js("M.metadata.artist"), "TV volume: 12")
+        self.js("lkA.pause()"); time.sleep(.2); self.assertTrue(self.js("lkCut&&!M.metadata&&H.pause===null")); self.cdp("Runtime.evaluate", expression="document.body.click()", userGesture=True); self.until("lkRun&&!!M.metadata", 3)
+        self.js("apply({...S,state:'off'})"); time.sleep(.1); self.assertTrue(self.js("lkA.paused&&!M.metadata&&!lkRun"))
+
     def test_every_tap_answers_at_once(self):
         slow = "window.hold=[];fetch=(u,o)=>new Promise(r=>hold.push(Object.assign(r,{b:String(o&&o.body)})));"; done = "for(const r of hold)r(new Response(JSON.stringify({ok:false})));hold=[];new Promise(r=>setTimeout(r,60))"; self.js("window.real=fetch;" + slow + "apply({...S,apps:[{id:'n',title:'N',icon:0}]});document.querySelector('nav [data-tab=apps]').click()")
         app = "document.querySelector('#apps .app span').textContent"; self.js("for(let i=0;i<2;i++)document.querySelector('#apps .app').click()"); self.assertEqual(self.js(f"[{app},hold.filter(r=>r.b.includes('launch')).length]"), ["Opening…", 1]); self.js(done); self.assertEqual(self.js(app), "N")
