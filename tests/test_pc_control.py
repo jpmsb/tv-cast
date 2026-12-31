@@ -55,7 +55,7 @@ class ComboTest(unittest.TestCase):
     def test_page_size(self): self.assertEqual([self.key(n) for n in ("zoomin", "zoomout", "zoomreset")], [[0xffe3, ord(c)] for c in "=-0"])
 
     def test_page_size_never_edits_a_document(self):
-        c = pcremote.PcControl(); c.ready = True; sent = []; c._write = sent.append; app = ["libreoffice-writer"]; asked = []; c.screen = lambda op: asked.append(op) or {"ok": True, "wins": [{"app": app[0], "on": True}]}; do = lambda n: c.handle({"do": "key", "name": n})["ok"]
+        c = pcremote.PcControl(); c.ready = True; sent = []; c._write = sent.append; app = ["libreoffice-writer"]; asked = []; c.screen = lambda op: asked.append(op) or {"ok": True, "act": app[0], "wins": []}; do = lambda n: c.handle({"do": "key", "name": n})["ok"]
         self.assertEqual([do(n) for n in ("zoomin", "zoomout", "zoomreset")], [True, True, False]); self.assertEqual(sent, [{"zoom": -1}, {"zoom": 1}]); self.assertEqual(len(asked), 1)
         app[0] = "firefox"; c.off_t = -9; sent.clear(); self.assertTrue(do("zoomout") and do("zoomreset")); self.assertEqual(sent, [{"key": [0xffe3, ord("-")]}, {"key": [0xffe3, ord("0")]}])
 
