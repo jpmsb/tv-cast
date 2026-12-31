@@ -1245,7 +1245,10 @@ class Win(QMainWindow):
         ms = g.get("mouse_sens"); self.mouse_sens = float(ms) if isinstance(ms, (int, float)) and not isinstance(ms, bool) and 0.5 <= ms <= 4 else 1.5
         self.pump = PointerPump(self); self.pump.start(); self._play_init(); self.pad = gamepad.Remote(self, ui)
         self.ytin = YTInput(self)
-        def screens(*_): self._port = (0.0, None); self._web_changed(); self.refresh_tray()          # HDMI cable plugged in or removed
+        self._scr_n = 0
+        def screens(*_):          # HDMI cable plugged in or removed
+            self._port = (0.0, None); self._web_changed(); self.refresh_tray(); self._scr_n += 1
+            if koditv.available(): bg(self._kodi_picture, self._scr_n)
         QGuiApplication.instance().screenAdded.connect(screens); QGuiApplication.instance().screenRemoved.connect(screens)
         self.https_pref = bool(g.get("https", False))  # the link and QR code of the phone use HTTPS, which the gyroscope needs
 
@@ -2388,6 +2391,10 @@ class Win(QMainWindow):
         """Kodi opened, from here or not: it stays on the notebook screen. It starts where the cursor is, which may be the TV."""
         p = self.tv_port()
         for w in (0, 3) if p else (): time.sleep(w); koditv.to_notebook(p[0])
+
+    def _kodi_picture(self, n):
+        """The screens changed: brings back the picture of Kodi if it was lost, on the notebook screen."""
+        if koditv.keep_picture(lambda: n == self._scr_n and not self._quitting, lambda: bool(self.player.st["active"])) and (p := self.tv_port()): koditv.to_notebook(p[0])
 
     def show_kodi(self, start=False):
         """Kodi tab of the app. With `start` it also opens Kodi if it is closed."""
