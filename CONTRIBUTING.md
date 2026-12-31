@@ -100,7 +100,7 @@ Change one file per commit whenever the program still works at each step. This m
 
 A tag such as `v1.0.0` makes GitHub run `.github/release.sh`, which builds the three programs, packs them with the app and leaves a draft release for review. To try it on your computer:
 
-    podman run --rm -v "$PWD:/src:z" golang:1.25-bookworm /src/.github/release.sh 1.0.0 /src/dist
+    podman run --rm -v "$PWD:/src:z" golang:1.26-bookworm /src/.github/release.sh 1.0.0 /src/dist
 
 ## Comments
 
