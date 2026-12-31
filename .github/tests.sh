@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
 $SUDO apt-get update -qq
 $SUDO apt-get install -qq -y --no-install-recommends desktop-file-utils ffmpeg git gir1.2-gst-plugins-base-1.0 gir1.2-gstreamer-1.0 iproute2 openssl \
-    python3-dbus python3-gi python3-pyqt6 python3-pyqt6.qtsvg > /dev/null || exit 1
+    python3-dbus python3-gi python3-pyqt6 python3-pyqt6.qtqml python3-pyqt6.qtsvg > /dev/null || exit 1
 export QT_QPA_PLATFORM=offscreen
 fail=0
 for t in tests/test_*.py; do
