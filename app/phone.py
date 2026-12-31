@@ -241,6 +241,7 @@ class Phone:
 
     def kodi_action(self, d: dict) -> dict:
         nav = self.kodi_nav()
+        if d.get("cmd") == "tor" and d.get("then") == "kill" and not d.get("_pc"): return fail(tr("Only a phone authorized for the computer can delete its files"))
         return nav.command(d) if nav else fail(tr("The Kodi channel did not open: restart TV Cast"))
 
     def kodi_art(self, key: str) -> bytes | None:
