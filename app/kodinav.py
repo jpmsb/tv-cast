@@ -195,6 +195,14 @@ class NavHub:
         """Path of the image of an item, or '' if there is none yet. The key only exists if Kodi has listed the image."""
         with self.cv: return self.arts.get(key, "")
 
+    def cover(self, title):
+        """Path of the image of the video that is playing, from the item it was opened from or from the last ones watched."""
+        with self.cv:
+            play = (self.st or {}).get("play"); it = self.last
+            keys = [self._shown(it)[2]] if play and play["title"] == title and is_media(it) and self._same(it[0], title) else []
+            keys += [self._shown(["", "", e[3]])[2] for e in self.recent if e[1] and re.fullmatch(re.escape(e[1]) + r"(\W+(S\d+ ?E|\d+x)\d+.*)?", title, re.I)]
+            return next((p for k in keys if k and (p := self.arts.get(k, "")) not in ("", "?")), "")
+
     def command(self, d):
         """Request from the phone or from the tab on the computer. Only the actions listed here pass, never free Kodi commands."""
         steps = {"launch": ("opening",), "quit": ("closing",), "restart": ("closing", "opening")}.get(d["cmd"]) if isinstance(d.get("cmd"), str) else None
