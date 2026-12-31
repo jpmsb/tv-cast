@@ -109,8 +109,9 @@ class PageTest(WebCase):
         self.js("document.querySelector('nav button[data-tab=apps]').click()"); self.assertEqual(self.js(count), 2); self.assertEqual(self.js("$('#apps .fg').textContent"), "Two"); self.js("apply({...S,apps:S.apps.slice(1)})"); self.assertEqual(self.js(count), 1)
 
     def test_game_controller(self):
-        sent = lambda: (time.sleep(.3), [c["on"] for c in self.core.calls if c.get("do") == "gamepad"])[1]; look = "[$('#gp-v').textContent,$('#gp-on').checked,$('#gp-s').textContent]"
+        sent = lambda: (time.sleep(.3), [c["on"] for c in self.core.calls if c.get("do") == "gamepad" and "on" in c])[1]; look = "[$('#gp-v').textContent,$('#gp-on').checked,$('#gp-s').textContent]"
         self.assertEqual(self.js(look), ["Off", False, ""]); self.js("$('#gp-on').click()"); self.assertEqual(sent(), [True]); self.js("gpT=0;apply({...S,pad:{on:true,text:'Pad: controlling the TV'}})"); self.assertEqual(self.js(look), ["On", True, "Pad: controlling the TV"])
+        self.assertFalse(self.js("$('#gp-fr').classList.contains('hide')")); self.js("$('#gp-first').click()"); time.sleep(.3); self.assertEqual(self.core.calls[-1], {**self.core.calls[-1], "do": "gamepad", "first": True}); self.js("gpT=0;apply({...S,pad:{on:true,first:true,text:''}})"); self.assertTrue(self.js("$('#gp-first').checked")); self.js("apply({...S,pad:{on:false,first:true,text:''}})"); self.assertTrue(self.js("$('#gp-fr').classList.contains('hide')")); self.js("apply({...S,pad:{on:true,first:true,text:''}})")
         self.core.reply = {"ok": False, "error": "no"}; self.js("$('#gp-on').click()"); self.assertEqual(sent(), [True, False]); self.assertTrue(self.js("$('#gp-on').checked")); self.js("apply({...S,airrx:null})"); self.assertFalse(self.js("$('#rx-box').classList.contains('hide')")); self.assertTrue(self.js("$('#rx-row').classList.contains('hide')"))
 
     def test_screens_ask_before_keeping_a_change(self):
