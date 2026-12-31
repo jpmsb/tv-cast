@@ -2,6 +2,7 @@
 import os; os.environ["TVCAST_LANG"] = "en"      # the tests compare English texts
 import copy, sys, threading, time, unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
@@ -52,10 +53,12 @@ class LayoutTest(unittest.TestCase):
                         if what == "side": self.assertEqual((r["main"], r["size"]), ("tv", "normal"))
 
     def test_restore(self):
-        s = System(desk()); was = s.read(); s.apply(ps.plan(s.outs, TV, "tv", "left", "tv", "large")); self.assertNotEqual(s.outs, was); s.apply(ps.restore(was)); self.assertEqual(s.outs, was)
+        s = System(desk()); was = s.read(); s.apply(ps.plan(s.outs, TV, "tv", "left", "tv", "large")); self.assertNotEqual(s.outs, was); s.apply(ps.restore(was, s.outs)); self.assertEqual(s.outs, was)
+        s.apply(ps.plan(s.outs, TV, "same", "left", "tv", "")); self.assertEqual(s.outs[PC]["replicationSource"], s.outs[TV]["id"]); s.apply(ps.restore(was, s.outs)); self.assertEqual(s.outs, was); self.assertFalse(any("mirror" in x for x in ps.restore(was, was)), "an older tool may not know it")
 
     def test_same_picture_chosen_in_the_system(self):
-        s = System(desk()); s.apply([f"{TV}.mirror.{PC}"]); was = s.read(); self.assertEqual(ps.layout(s.outs, TV)["use"], "same"); s.apply(ps.plan(s.outs, TV, "both", "right", "pc", "")); self.assertEqual([ps.layout(s.outs, TV)[k] for k in ps.CHOICES], ["both", "right", "pc", "normal"]); s.apply(ps.restore(was)); self.assertEqual(ps.layout(s.outs, TV)["use"], "same")
+        s = System(desk()); s.apply([f"{TV}.mirror.{PC}"]); was = s.read(); self.assertEqual([ps.layout(s.outs, TV)[k] for k in ("use", "size")], ["same", ""]); s.apply(ps.plan(s.outs, TV, "both", "right", "pc", "")); self.assertEqual([ps.layout(s.outs, TV)[k] for k in ps.CHOICES], ["both", "right", "pc", "normal"]); s.apply(ps.restore(was, s.outs)); self.assertEqual(s.outs[TV]["replicationSource"], s.outs[PC]["id"])
+        s.apply(ps.plan(s.outs, TV, "same", "left", "tv", "large")); self.assertEqual([ps.layout(s.outs, TV)[k] for k in ("use", "size")], ["same", "large"])
 
     def test_sizes_follow_the_lines_of_the_tv(self): self.assertEqual([ps.scale_of(out(TV, w, h, 0, 0, 1), "normal") for w, h in ((1920, 1080), (3840, 2160), (1280, 720))], [1.35, 2.7, 1.0])
 
@@ -64,7 +67,7 @@ class ScreensTest(unittest.TestCase):
     def setUp(self):
         self.sys = System(desk()); self.tv = TV; self.kodi = False; self.told = 0
         for n, f in (("_outputs", self.sys.read), ("apply", self.sys.apply)): self.enterContext(mock.patch.object(ps, n, f))
-        def changed(): self.told += 1
+        def changed(apart): self.told += 1; self.apart = apart
         self.s = ps.Screens(lambda: self.tv, lambda: self.kodi, changed, threading.Lock()); self.addCleanup(self.s._stop); self.was = self.sys.read()
 
     def test_goes_back_by_itself(self):
@@ -73,6 +76,27 @@ class ScreensTest(unittest.TestCase):
     def test_keep_and_undo(self):
         self.assertEqual(self.s.set("use", "tv")["left"], 15); self.assertEqual(self.s.keep()["left"], 0); self.s.undo(); self.assertEqual(self.s.state()["use"], "tv"); r = self.s.set("use", "both"); self.assertEqual(r["side"], "left", "comes back to the side it had")
         self.s.keep(); a = self.sys.read(); self.s.set("size", "large"); self.s.set("side", "below"); self.s.undo(); self.assertEqual(self.sys.outs, a, "two changes without an answer go back together")
+
+    def test_same_picture_and_back(self):
+        r = self.s.set("use", "same"); self.assertEqual((r["use"], r["size"], r["rects"]), ("same", "normal", {})); self.assertIn("error", self.s.set("side", "above")); self.assertEqual(self.s.set("size", "large")["use"], "same"); self.s.undo(); self.assertEqual(self.sys.outs, self.was)
+        for use in ("tv", "pc", "both"):
+            self.s.set("use", "same"); self.s.keep(); self.assertEqual(self.s.set("use", use)["use"], use); self.assertFalse(any(o["replicationSource"] for o in self.sys.outs.values())); self.s.keep()
+        self.assertEqual({k: self.sys.outs[k] for k in self.was}, self.was); self.s.set("use", "tv"); self.s.keep(); self.assertEqual(self.s.set("use", "same")["use"], "same"); self.assertTrue(self.sys.outs[PC]["enabled"])
+
+    def test_tells_when_the_screens_part(self):
+        said = []
+        for go in (lambda: self.s.set("use", "same"), lambda: self.s.set("size", "large"), self.s.keep, lambda: self.s.set("use", "both"), self.s.keep, lambda: self.s.set("side", "above"), self.s.undo, lambda: self.s.set("use", "same"), self.s.undo): go(); said.append(self.apart)
+        self.assertEqual(said, [False, False, False, True, False, False, False, False, True])
+
+    def test_mirror_without_the_tv_is_left_alone(self):
+        self.sys.outs["DP-1"] = {**out("DP-1", 1366, 768, 1423, 32, 3), "replicationSource": self.sys.outs[PC]["id"]}; was = self.sys.read(); self.assertIn("error", self.s.set("size", "large")); self.assertEqual(self.sys.outs, was)
+
+    def test_taskbar_when_the_tv_joins_with_the_same_picture(self):
+        import tvcast_qt as qt
+        w = SimpleNamespace(pc=SimpleNamespace(ready=False), screens=self.s, _desk=False, _desk_prev="", _scr_lock=self.s.lock, on_pc_screen=lambda: False); self.sys.outs[TV]["priority"], self.sys.outs[PC]["priority"] = 2, 1; first = lambda: min(self.sys.outs, key=lambda n: self.sys.outs[n]["priority"])
+        with mock.patch.object(qt.koditv, "available", lambda: False), mock.patch.object(qt.tvcast, "save_cfg"), mock.patch.object(ps, "set_primary", lambda n: self.sys.apply([f"{n}.priority.1"])):
+            for end in (self.s.undo, lambda: (self.s.keep(), self.s.set("use", "both"))):
+                self.s.set("use", "same"); qt.Win._desk_on(w, TV); end(); self.assertEqual(first(), TV); qt.Win._desk_off(w); self.assertEqual(first(), PC); self.s.keep()
 
     def test_waits_for_the_tv_to_come_back(self):
         self.s.HOLD = self.s.AGAIN = .1; self.s.set("use", "tv"); tv = self.sys.outs.pop(TV); self.tv = ""; time.sleep(.35); self.assertTrue(self.s.before); self.sys.outs[TV] = tv; self.tv = TV; time.sleep(.3); self.assertEqual({k: self.sys.outs[k] for k in self.was}, self.was); self.assertIsNone(self.s.before)
