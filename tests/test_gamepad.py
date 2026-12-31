@@ -59,6 +59,44 @@ class ReadTest(unittest.TestCase):
         self.g.start(); until(lambda: self.g.shown["role"] == "tv"); self.by = "game"; os.close(os.open(self.node, os.O_RDWR)); until(lambda: self.g.shown["by"] == "game"); self.send((KEY, 304, 1)); time.sleep(.2); self.assertEqual(self.got, [])
         os.read(self.end, 999); self.by = ""; os.close(os.open(self.node, os.O_RDWR)); until(lambda: not self.g.shown["by"]); time.sleep(.1); self.send((KEY, 304, 1)); until(lambda: self.got); self.assertEqual(self.got, [("ok", "tv")])
 
+    def hold(self):
+        """The ioctl calls of a controller where `self.down` is held, and what was asked to take it."""
+        self.down = 0; self.busy = False; self.said = []
+
+        def ioctl(fd, n, v):
+            if n == 0x80604518: return (self.down and 1 << self.down).to_bytes(96, "little")
+            if n != 0x40044590: return bytes(24)
+            if self.busy: raise OSError(16, "busy")
+            self.said.append(v)
+        self.enterContext(mock.patch.object(gamepad.fcntl, "ioctl", ioctl)); self.g.first = True; self.by = "game"
+
+    def look(self): os.close(os.open(self.node, os.O_RDWR))
+
+    def test_tv_first_takes_it_from_the_game_only_with_an_app(self):
+        self.hold(); said = self.said; self.g.start(); until(lambda: self.g.shown["raw"]); self.assertEqual((said, self.g.shown["by"], self.g.shown["raw"]), ([1], "", "game")); self.send((KEY, 304, 1)); until(lambda: self.got)
+        self.role = "pc"; until(lambda: self.g.shown["role"] == "pc"); self.assertEqual(self.g.shown["by"], "game"); time.sleep(.1); n = len(self.got); self.send((KEY, 305, 1)); time.sleep(.2); self.assertEqual(len(self.got), n); os.read(self.end, 999)
+        for role in ("wake", "kodi"): self.role = role; until(lambda: self.g.shown["role"] == role); self.assertEqual(self.g.shown["by"], "game")
+        self.g.app = lambda: False; self.role = "tv"; until(lambda: self.g.shown["role"] == "tv"); self.assertEqual((self.g.shown["by"], said), ("game", [1])); self.g.app = lambda: True; until(lambda: not self.g.shown["by"]); self.g.first = False; until(lambda: self.g.shown["by"])
+        self.by = ""; self.look(); until(lambda: not self.g.shown["by"]); n = len(said); self.g.first = True; until(lambda: len(said) > n); self.g.first = False; until(lambda: len(said) > n + 1); self.assertEqual(said[n:], [1, 0])
+
+    def test_waits_for_the_button_of_the_game_to_go_up(self):
+        self.hold(); self.down = 304; self.g.start(); until(lambda: self.g.shown["role"] == "tv"); self.send((KEY, 305, 1), (KEY, 305, 0)); time.sleep(.6); self.assertEqual((self.said, self.got, self.g.shown["by"]), ([], [], "game")); self.down = 0; until(lambda: self.said); self.send((KEY, 304, 1)); until(lambda: self.got); self.assertEqual(self.got, [("ok", "tv")])
+
+    def test_taken_by_another_program_first(self):
+        self.hold(); self.busy = True; self.g.start(); until(lambda: self.g.shown["role"] == "tv"); time.sleep(.5); self.assertEqual((self.g.shown["by"], self.g.shown["raw"]), ("game", ""))
+
+    def test_held_axes(self):
+        p = gamepad.Pad("P", self.node, []); p.fd = 0; self.addCleanup(setattr, p, "fd", -1)
+        for axes, now, want in (({}, {}, True), ({}, {0: 255}, False), ({}, {0: 100}, True), ({}, {4: 0}, False), ({}, {17: -1}, False), ({2: TRIGGER, 5: TRIGGER}, {2: 900}, False), ({2: TRIGGER, 5: TRIGGER}, {}, True), ({2: STICK, 5: STICK}, {}, True)):
+            for keys in (KEYS, KEYS | 1 << 312):
+                a = {0: STICK, 1: STICK, **({3: STICK, 4: STICK} if axes.get(2) != STICK else {}), **axes}; p.dec = Decoder(keys, a)
+                def ioctl(fd, n, v):
+                    c = n - 0x80184540; lo, hi = a.get(c, (-1, 1) if c > 15 else (0, 0)); return bytes(96) if n == 0x80604518 else gamepad.struct.pack("6i", now.get(c, 0 if a.get(c) == TRIGGER else (lo + hi) // 2), lo, hi, 0, 0, 0)
+                with self.subTest(now, axes=axes, keys=keys), mock.patch.object(gamepad.fcntl, "ioctl", ioctl): self.assertEqual(p.calm(), want)
+
+    def test_the_one_that_two_programs_receive_is_shown(self):
+        a, b = (gamepad.Pad(n, self.node, []) for n in "AB"); a.alone = b.alone = True; b.by = b.raw = "steam"; self.g._show([a, b], "tv"); self.assertEqual((self.g.shown["name"], self.g.shown["raw"]), ("B", "steam"))
+
     def test_held_button_ends_with_the_controller(self):
         self.g.start(); until(lambda: self.g.shown["role"] == "tv"); self.send((KEY, 311, 1)); until(lambda: len(self.got) > 2); self.by = "game"; os.close(os.open(self.node, os.O_RDWR)); until(lambda: self.g.shown["by"]); time.sleep(.1); n = len(self.got); time.sleep(.3); self.assertEqual(len(self.got), n)
 
@@ -84,15 +122,18 @@ class RemoteTest(unittest.TestCase):
         w, r = self.w, self.r; self.assertEqual(r.role(), "tv"); w.casting = lambda: True; self.assertEqual(r.role(), "tv"); w.fg = {"id": "cast"}; self.assertEqual(r.role(), "pc"); w.casting = lambda: False; w.on_pc_screen = lambda: True; self.assertEqual(r.role(), "pc"); w.klink.nav.conn = 1; self.assertEqual(r.role(), "kodi")
         w.wake.standby = lambda: True; self.assertEqual(r.role(), "off"); w.wake.use = True; self.assertEqual(r.role(), "wake"); w.tv = None; w._auto = False; self.assertEqual(r.role(), "off")
 
+    def test_priority_needs_a_known_app(self):
+        self.assertTrue(self.r.pads.app()); self.w.brand.kind = lambda i: "hdmi" if i == "hdmi2" else "app"; self.w.fg = {"id": "hdmi2"}; self.assertFalse(self.r.pads.app()); self.w.fg = None; self.assertFalse(self.r.pads.app())
+
     def test_press(self):
         for name, role, want in (("ok", "tv", ("key", "ENTER")), ("forward", "tv", ("ask", "media", "fastForward")), ("click", "tv", ("mouse", "left")), ("ok", "kodi", ("kodi", {"cmd": "act", "name": "select"})), ("home", "kodi", ("kodi", {"cmd": "open", "name": "home"})), ("volup", "kodi", ("key", "VOLUMEUP")),
                                  ("click", "kodi", None), ("home", "wake", ("wake",)), ("ok", "wake", None)):
             with self.subTest(name, role=role): self.sent.clear(); self.r.press(name, role); self.assertEqual(self.sent, [want] if want else [])
 
     def test_text(self):
-        for s, want in (({}, "No compatible game controller connected to the computer"), ({"name": "P", "by": "game"}, "P: in use by game. It comes back when that program closes"), ({"name": "P", "role": "tv"}, "P: controlling the TV"), ({"name": "P", "role": "off"}, "P: waiting for the TV")):
-            self.r.pads.shown = {"name": "", "role": "", "by": "", "denied": False, **s}; self.assertEqual(self.r.text(), want)
-        self.r.on = False; self.assertEqual(self.r.state(), {"on": False, "text": ""})
+        for s, want in (({}, "No compatible game controller connected to the computer"), ({"name": "P", "by": "game"}, "P: in use by game. It comes back when that program closes"), ({"name": "P", "role": "tv"}, "P: controlling the TV"), ({"name": "P", "role": "tv", "raw": "steam"}, "P: controlling the TV. steam also receives the buttons, close it if it reacts"), ({"name": "P", "role": "off"}, "P: waiting for the TV")):
+            self.r.pads.shown = {"name": "", "role": "", "by": "", "raw": "", "denied": False, **s}; self.assertEqual(self.r.text(), want)
+        self.r.on = False; self.assertEqual(self.r.state(), {"on": False, "first": False, "text": ""})
 
 
 if __name__ == "__main__": unittest.main()
