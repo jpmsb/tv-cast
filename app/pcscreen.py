@@ -57,7 +57,7 @@ def set_primary(name):
 
 
 SIDES = ("left", "right", "above", "below"); SCALES = {"small": 1.0, "normal": 1.35, "large": 1.75}
-CHOICES = {"use": ("both", "tv", "pc"), "side": SIDES, "main": ("tv", "pc"), "size": tuple(SCALES)}
+CHOICES = {"use": ("both", "same", "tv", "pc"), "side": SIDES, "main": ("tv", "pc"), "size": tuple(SCALES)}
 
 
 def area(o):
@@ -86,8 +86,8 @@ def layout(outs, tv):
     """How the screens are, in the terms of CHOICES. Empty text for what matches none of the choices."""
     t = outs[tv]; pc = other(outs, tv); on = [n for n, o in outs.items() if n != tv and o.get("enabled") and not n.startswith("Virtual-")]
     d = {"use": "both" if t.get("enabled") and on else "tv" if t.get("enabled") else "pc", "side": "", "main": "", "size": "", "pc": bool(pc), "rects": {}}
-    if any(o.get("replicationSource") for o in outs.values() if o.get("enabled")): return {**d, "use": "same"}          # the same picture on both, chosen in the system
-    if t.get("enabled"): d["size"] = next((k for k in SCALES if abs(scale_of(t, k) - (t.get("scale") or 1)) < .02), "")
+    if t.get("enabled") and not t.get("replicationSource"): d["size"] = next((k for k in SCALES if abs(scale_of(t, k) - (t.get("scale") or 1)) < .02), "")
+    if any(o.get("replicationSource") for o in outs.values() if o.get("enabled")): return {**d, "use": "same"}
     if d["use"] == "both":
         a = area(t); b = around([area(outs[n]) for n in on]); gap = {"left": b[0] - a[0] - a[2], "right": a[0] - b[0] - b[2], "above": b[1] - a[1] - a[3], "below": a[1] - b[1] - b[3]}
         d["side"] = max(gap, key=gap.get); d["side"] = d["side"] if gap[d["side"]] >= -2 else ""; d["main"] = "tv" if t.get("priority") == 1 else "pc"; d["rects"] = {"tv": a, "pc": b}
@@ -99,6 +99,7 @@ def plan(outs, tv, use, side, main, size, back=()):
     t = outs[tv]; pc = other(outs, tv); on = [n for n, o in outs.items() if n != tv and o.get("enabled") and not n.startswith("Virtual-")]; s = scale_of(t, size) if size else t.get("scale") or 1; out = [f"{n}.mirror.none" for n, o in outs.items() if o.get("replicationSource")]
     if use == "tv": return [*out, f"{tv}.enable", f"{tv}.scale.{s:g}", f"{tv}.position.0,0", f"{tv}.priority.1", *(f"{n}.disable" for n in on)]
     if not on: on = [n for n in back if n in outs] or [pc]; out += [f"{n}.enable" for n in on]
+    if use == "same": return [x for x in out if x.split(".")[0] not in on or not x.endswith("none")] + [f"{tv}.enable", f"{tv}.scale.{s:g}", f"{tv}.priority.1", *(f"{n}.mirror.{tv}" for n in on)]          # the computer copies the TV: the other way is less sharp on it
     if use == "pc":
         x, y, *_ = around([area(outs[n]) for n in on]); best = min(on, key=lambda n: outs[n].get("priority") or 99)
         return [*out, *(f"{n}.position.{outs[n]['pos']['x'] - x},{outs[n]['pos']['y'] - y}" for n in on), f"{best}.priority.1", f"{tv}.disable"]
@@ -109,11 +110,11 @@ def plan(outs, tv, use, side, main, size, back=()):
     return out + [f"{tv if main == 'tv' else pc if pc in on else on[0]}.priority.1"]
 
 
-def restore(outs):
-    """The settings that bring back the screens as they were in `outs`."""
+def restore(outs, now):
+    """The settings that bring back the screens as they were in `outs`, from how they are in `now`."""
     on = sorted((n for n, o in outs.items() if o.get("enabled")), key=lambda n: outs[n].get("priority") or 99)
     ids = {o.get("id"): n for n, o in outs.items()}
-    return [f"{n}.mirror.{ids[outs[n]['replicationSource']]}" for n in on if outs[n].get("replicationSource") in ids] + [x for n in on for x in (f"{n}.enable", f"{n}.scale.{outs[n].get('scale') or 1:g}", f"{n}.position.{outs[n]['pos']['x']},{outs[n]['pos']['y']}")] + [f"{n}.priority.{i}" for i, n in enumerate(on, 1)] + [f"{n}.disable" for n, o in outs.items() if o.get("connected") and not o.get("enabled")]
+    return [f"{n}.mirror.none" for n in outs if now.get(n, {}).get("replicationSource") and not outs[n].get("replicationSource")] + [f"{n}.mirror.{ids[outs[n]['replicationSource']]}" for n in on if outs[n].get("replicationSource") in ids] + [x for n in on for x in (f"{n}.enable", f"{n}.scale.{outs[n].get('scale') or 1:g}", f"{n}.position.{outs[n]['pos']['x']},{outs[n]['pos']['y']}")] + [f"{n}.priority.{i}" for i, n in enumerate(on, 1)] + [f"{n}.disable" for n, o in outs.items() if o.get("connected") and not o.get("enabled")]
 
 
 def apply(args):
@@ -125,7 +126,7 @@ class Screens:
     """Changes how the screens are used, and goes back by itself if nobody confirms: the change may leave the person without a picture."""
     HOLD = 15; AGAIN = 3
     def __init__(self, tv, kodi_open, changed, lock):
-        """`tv` gives the video output of the TV, or an empty text. `lock` is held while the screens change."""
+        """`tv` gives the video output of the TV, or an empty text. `lock` is held while the screens change. `changed` is told if the screens no longer have the same picture."""
         self.tv, self.kodi_open, self.changed, self.lock = tv, kodi_open, changed, lock; self.before = None; self.until = 0.0; self.timer = None; self.side = "left"; self.last = "pc"; self.back = {}
 
     def _note(self, d): self.side = d["side"] or self.side; self.last = d["main"] or self.last
@@ -145,17 +146,18 @@ class Screens:
             now = layout(outs, tv); self._note(now)
             if what == "use" and value != "tv" and not now["pc"]: return {"ok": False, "error": tr("The TV is the only screen of the computer")}
             if what == "use" and value == "tv" and self.kodi_open(): return {"ok": False, "error": tr("Close Kodi first: it needs the screen of the computer")}
-            if what != "use" and now["use"] in ("pc", "same") or what in ("side", "main") and now["use"] != "both": return {"ok": False, "error": tr("Use both screens first")}
-            done = lambda o: abs(scale_of(o[tv], value) - (o[tv].get("scale") or 1)) < .02 if what == "size" else layout(o, tv)[what] == value         # two sizes may be the same on a small TV
+            paired = outs[tv].get("replicationSource") or any(o.get("enabled") and o.get("replicationSource") == outs[tv]["id"] for o in outs.values())          # two monitors may copy each other without the TV
+            if what == "size" and (now["use"] == "pc" or now["use"] == "same" and not paired) or what in ("side", "main") and now["use"] != "both": return {"ok": False, "error": tr("Use both screens first")}
+            done = lambda o: not o[tv].get("replicationSource") and abs(scale_of(o[tv], value) - (o[tv].get("scale") or 1)) < .02 if what == "size" else layout(o, tv)[what] == value         # two sizes may be the same on a small TV
             if done(outs): return self.state()
             if what == "use" and value == "tv": self.back = {n: o["pos"] for n, o in outs.items() if n != tv and o.get("enabled") and not n.startswith("Virtual-")}
             elif now["use"] == "tv": outs = {n: {**o, "pos": self.back.get(n, o["pos"])} for n, o in outs.items()}
             want = {**now, "side": self.side, "main": self.last, what: value}; self._stop(); before = self.before or outs
             if not apply(plan(outs, tv, want["use"], want["side"], want["main"], value if what == "size" else "", self.back)) or (new := _outputs()) and tv in new and not done(new):
-                apply(restore(before)); self.before = None; return {"ok": False, "error": tr("The system did not accept this change")}
+                apply(restore(before, _outputs())); self.before = None; return {"ok": False, "error": tr("The system did not accept this change")}
             self.before = before; self.until = time.monotonic() + self.HOLD; self._wait(self.HOLD)
         finally: self.lock.release()
-        self.changed(); return self.state()
+        self.changed(now["use"] == "same" and what == "use"); return self.state()
 
     def main_is(self, name):
         """The TV started or stopped showing the computer, which moves the main screen: going back to how it was keeps that. Called with the lock held."""
@@ -170,12 +172,13 @@ class Screens:
 
     def keep(self):
         with self.lock: self._stop(); self.before = None
-        self.changed(); return self.state()
+        self.changed(False); return self.state()
 
     def undo(self, timer=None):
         with self.lock:
             if timer and timer is not self.timer: return            # confirmed or changed again while this one waited
             self._stop(); b = self.before; tv = self.tv() if b else ""; outs = _outputs() if tv else {}
             if b and tv not in outs: self._wait(self.AGAIN); return self.state()          # without the TV the system uses another arrangement, and this one would come back with it
-            if b: apply(restore({n: o for n, o in b.items() if n in outs})); self.before = None
-        self.changed(); return self.state()
+            apart = bool(b) and layout(outs, tv)["use"] == "same"
+            if b: apply(restore({n: o for n, o in b.items() if n in outs}, outs)); self.before = None
+        self.changed(apart); return self.state()
