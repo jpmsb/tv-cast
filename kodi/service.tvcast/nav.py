@@ -326,7 +326,7 @@ class Nav(threading.Thread):
                 "buf": C("Player.Caching"), "lvl": num(L("Player.CacheLevel")) if C("Player.Caching") else 0, "down": down, "src": path}
 
     def search(self, now, dlg, play):
-        """Burst search for sources. If Kodi is waiting for it, it becomes a progress window on the phone."""
+        """Search for sources. If Kodi is waiting for it, it becomes a progress window on the phone."""
         if C("Window.IsVisible(10151)"):             # the notice in the corner of the screen
             self.bar_t = now
             if now - self.hunt_t > 0.4:
