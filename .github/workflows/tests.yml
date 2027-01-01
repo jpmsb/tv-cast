@@ -19,3 +19,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: .github/tests.sh ${{ matrix.part }}
+
+  release:
+    needs: tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
