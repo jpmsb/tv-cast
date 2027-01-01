@@ -1,28 +1,62 @@
-"""What only shows up in kodi.log: the progress of the Burst search and the file that Elementum could not find to play.
+"""What only shows up in kodi.log: the progress of the search for sources and the file that Elementum could not find to play.
 Kodi shows the search in a notice in the corner of the screen, whose text add-ons cannot read."""
-import json, os, re, time, urllib.parse, urllib.request
+import json, os, re, threading, time, urllib.parse, urllib.request
 
+from progress import HOST
 from words import tr
 
+# the Burst add-on
 BEGIN = re.compile(r"\[script\.elementum\.burst\] Burstin' with (.+)")
 ONE = re.compile(r"\[script\.elementum\.burst\] \[[^\]]+\] >>\s+(.+?) returned\s+(\d+) results in")
 END = re.compile(r"\[script\.elementum\.burst\] Providers returned (\d+) results in")
+# the search of Elementum itself, since 0.1.122, which writes the identifiers of the sites instead of their names
+OWN = r"\[plugin\.video\.elementum\] \S+\s+%s\s.*?"
+BEGIN_OWN = re.compile(OWN % "burst" + r"Searching \w+ with (.+)")
+ONE_OWN = re.compile(OWN % "burst" + r"\[([^][]+)\] returned (\d+) results in")
+LATE_OWN = re.compile(OWN % "burst" + r"Search timed out after")
 MISS = re.compile(r"(?m)^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d).*?(?:CCurlFile|CFileCache)::Open - <(http://127\.0\.0\.1:\d+)/files/([^>|]+)")
 
 
 class Search:
-    """Progress of a Burst search, read from the end of the log."""
-    def __init__(self, log):
+    """Progress of a search, read from the end of the log. Burst and Elementum may search at the same time, if the user chose both."""
+    def __init__(self, log, get=None):
         self.log = log
+        self.get = get or self._get
         self.pos = None
-        self.names, self.done, self.found = [], {}, None
+        self.label = {}                                # names of the sites, by identifier
+        self.names, self.done, self.found, self.left = [], {}, None, set()
 
     def clear(self):
-        self.__init__(self.log)
+        label = self.label
+        self.__init__(self.log, self.get)
+        self.label = label
+
+    @staticmethod
+    def _get():
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(HOST + "/api/providers", timeout=4) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def _learn(self):
+        """Without the names, as when Elementum asks for a password, the identifiers are shown."""
+        try:
+            self.label = {x["id"]: x["name"] for x in self.get() if x.get("name")}
+        except (OSError, ValueError, AttributeError, TypeError, KeyError):
+            self.label = {}
 
     @property
     def on(self):
         return bool(self.names) and self.found is None
+
+    def _begin(self, who, names):
+        if not self.on or who in self.left:            # not the second of the two at the same time
+            self.names, self.done, self.found, self.left = [], {}, None, set()
+        self.left.add(who)
+        self.names += [(who, x.strip()) for x in names.split(",") if x.strip()]
+
+    def _end(self, who):
+        self.left.discard(who)
+        if self.names and not self.left and self.found is None:
+            self.found = sum(self.done.values())
 
     def poll(self):
         try:
@@ -37,19 +71,26 @@ class Search:
         b = b[:b.rfind(b"\n") + 1]                     # half a line: left for the next time
         self.pos += len(b)
         for ln in b.decode("utf-8", "replace").splitlines():
-            if "script.elementum.burst" not in ln:
+            if "script.elementum.burst" in ln:
+                who, begin, one, end = "burst", BEGIN, ONE, END
+            elif "plugin.video.elementum" in ln:
+                who, begin, one, end = "own", BEGIN_OWN, ONE_OWN, LATE_OWN
+            else:
                 continue
-            m = BEGIN.search(ln)
+            m = begin.search(ln)
             if m:
-                self.names, self.done, self.found = [x.strip() for x in m[1].split(",") if x.strip()], {}, None
+                self._begin(who, m[1])
+                if who == "own" and not self.label:
+                    threading.Thread(target=self._learn, daemon=True).start()
                 continue
-            m = END.search(ln)
-            if m:
-                self.found = int(m[1])
+            if end.search(ln):
+                self._end(who)
                 continue
-            m = ONE.search(ln)
-            if m:
-                self.done[m[1].strip()] = int(m[2])
+            m = one.search(ln)
+            if m and who in self.left:
+                self.done[who, m[1].strip()] = int(m[2])
+                if who == "own" and all(x in self.done for x in self.names if x[0] == who):
+                    self._end(who)
 
     def text(self):
         """Percentage and lines, in the format of the Elementum progress windows. The app splits the lines at " - "."""
@@ -57,7 +98,7 @@ class Search:
             n = self.found or 0
             return -1, [tr(32046), tr(32047 if n == 1 else 32048) % n] if n else [tr(32046)]
         k, n, s = min(len(self.done), len(self.names)), len(self.names), sum(self.done.values())
-        wait = [x for x in self.names if x not in self.done]
+        wait = [self.label.get(x[1], x[1]) for x in self.names if x not in self.done]
         out = [tr(32049 if n == 1 else 32050) % (k, n)]
         out.append(tr(32051 if s == 1 else 32052) % s if k else tr(32053))
         if wait and k:
