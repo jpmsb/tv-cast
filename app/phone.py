@@ -99,7 +99,7 @@ class Phone:
             elif d["on"] and not w.airrx.available(): return fail(tr("The AirPlay receiver is not installed on this computer"))
             else: w.rxtab.on.setChecked(d["on"]); w._web_changed()        # the same box of the Receive tab, so it saves and applies the same way
         elif do == "elem":
-            if d.get("cmd") not in ("apply", "undo"): return fail(tr("invalid request"))
+            if d.get("cmd") not in ("install", "apply", "undo"): return fail(tr("invalid request"))
             ok, text = w.elem_run(d["cmd"]); return {"ok": True, "text": text} if ok else fail(text)
         elif do == "onpower":
             if not w.set_onpower(str(d.get("value") or "")): return fail(tr("invalid option"))
