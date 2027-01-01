@@ -44,6 +44,7 @@ class AirplayLineTest(unittest.TestCase):
             line = f.replace("%d", "7").replace("%.1f", "5.0").replace("%v", "broken {pipe}")
             self.assertEqual(sum(bool(rx.search(line)) for rx, _ in tvcast.AIRPLAY_LINES), 1, line); self.assertTrue(tvcast.airplay_line("12:00 " + line).startswith("12:00 " + line[:5]))
         self.assertEqual(tvcast.airplay_line("12:00 [NET] sending stopped after 5.0 s: broken {pipe}"), "12:00 [NET] sending stopped after 5.0 s: broken {pipe}"); self.assertEqual(tvcast.airplay_line("other"), "other")
+        self.assertIn(tvcast.NO_SOUND + ": libfdk-aac.so.2", patch.replace("%w", tvcast.NO_SOUND)); self.assertTrue(tvcast.airplay_line(f"12:00 warning: audio capture failed: {tvcast.NO_SOUND}: libfdk-aac.so.2 is missing").startswith("Casting without sound."))
 
 
 class ReplyTest(unittest.TestCase):
