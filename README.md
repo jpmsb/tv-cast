@@ -50,6 +50,10 @@ The same page also opens in the browser of a computer, with the tabs on the side
 
 **Use Kodi.** With the add-on, a video started in Kodi plays on the TV while Kodi stays on the computer. The phone shows the Kodi menus and lists, unfinished videos and the torrents of Elementum.
 
+**Media controls.** What plays on the TV appears in the media controls of the desktop and answers to the media keys of the keyboard. With [KDE Connect][kdeconnect], it also reaches the lock screen of an Android phone. For the apps of the TV, only the name of the app is known, not the title or the time.
+
+KDE Connect pauses the media of the computer when the phone gets a call, and now this includes the TV. You can turn this off in the settings of KDE Connect, or turn off the media controls in TV Cast.
+
 **Receive AirPlay.** An iPhone, iPad or Mac can mirror its screen and play sound on the computer. Needs an optional part.
 
 ## Requirements
@@ -59,7 +63,7 @@ The same page also opens in the browser of a computer, with the tabs on the side
 - Python 3.11 or newer, PyQt6, GStreamer with PipeWire, and FFmpeg with the H.264 encoder.
 - To build the optional parts yourself, Go and the tools that the installer shows. The ready package for x86_64 does not need them.
 
-The installer checks all of this and shows the command that installs what is missing. It knows the package names of openSUSE, Fedora, Debian, Ubuntu and Arch. Only openSUSE was tested so far, so corrections for the others are welcome.
+The installer checks all of this, shows the commands that install what is missing and can run them if you agree. It knows the package names of openSUSE, Fedora, Debian, Ubuntu and Arch. The installation was tested on openSUSE Tumbleweed, Fedora, Debian 13, Ubuntu 24.04 and Arch. Daily use was only tested on openSUSE, so corrections for the others are welcome.
 
 ## Install
 
@@ -69,12 +73,14 @@ Download `tvcast-<version>-linux-x86_64.tar.gz` from the Releases page, extract 
 
 The package brings the programs of the WebRTC and AirPlay modes already built. You can also clone this repository, and then the installer offers to build them.
 
-It never needs root. It copies the app to `~/.local/share/tvcast`, adds it to the menu and asks before each optional step: starting with the computer, opening the files of the computer from the phone, building the extra modes and installing the Kodi add-on. If it leaves a part out, install the packages it shows and run it again.
+For the sound over AirPlay, some TVs also need the fdk-aac library of your system. It is not in the package because its license does not cover the patents of the format. The installer shows how to get it.
+
+Run it as your user, not as root. It only asks for the administrator password if you agree to install what is missing. It copies the app to `~/.local/share/tvcast`, adds it to the menu and asks before each optional step: starting with the computer, opening the files of the computer from the phone, building the extra modes and installing the Kodi add-on. If it leaves a part out, install the packages it shows and run it again.
 
 | Command | What it does |
 |---|---|
 | `./install.sh --check` | Only shows what is missing on this computer |
-| `./install.sh --yes` | Asks nothing and uses the default answers. It stops if something required is missing and does not build the AirPlay parts |
+| `./install.sh --yes` | Asks nothing and uses the default answers. It never installs anything in the system, stops if something required is missing and does not build the AirPlay parts |
 
 To update, run `install.sh` from the newer copy. To remove, run `~/.local/share/tvcast/uninstall.sh`, which asks before deleting your settings.
 
@@ -136,6 +142,7 @@ TV Cast is not affiliated with LG, Apple, Kodi or Elementum.
 [elementum]: elementum/README.md
 [contributing]: CONTRIBUTING.md
 [license]: LICENSE
+[kdeconnect]: https://kdeconnect.kde.org
 [doubletake]: https://github.com/alchemy/doubletake
 [uxplay]: https://github.com/FDH2/UxPlay
 [el]: https://github.com/elgatito/plugin.video.elementum
