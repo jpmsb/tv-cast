@@ -508,5 +508,11 @@
  "Not now": "Agora não",
  "Undo": "Desfazer",
  "Undo the improvements and go back to the original files of Elementum?": "Desfazer as melhorias e voltar aos arquivos originais do Elementum?",
- "Update…": "Atualizar…"
+ "Update…": "Atualizar…",
+ "Elementum: not installed.": "Elementum: não instalado.",
+ "Install…": "Instalar…",
+ "Install": "Instalar",
+ "Install Elementum in Kodi?": "Instalar o Elementum no Kodi?",
+ "Elementum installed": "Elementum instalado",
+ "Elementum is an add-on by elgatito, under the MIT license, and is not part of TV Cast. Kodi downloads the latest version from the official repository of the project, which also brings the updates.": "O Elementum é um add-on de elgatito, sob a licença MIT, e não faz parte do TV Cast. O Kodi baixa a versão mais recente do repositório oficial do projeto, que também traz as atualizações."
 }
