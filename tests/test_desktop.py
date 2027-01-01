@@ -54,6 +54,18 @@ class ElementumTest(unittest.TestCase):
         self.cfg["elem"] = "yes"; self.st = {"state": "old", "can": ["apply", "undo"], "pt": True}; self.row.refresh(); self.row.do.click(); self.press("Not now"); self.assertEqual(self.cfg, {"elem": "yes"})
         self.st = {"state": "off", "can": ["apply"], "pt": True}; self.row.do.click(); self.st = {"state": "on", "can": ["undo"], "pt": True}; self.row.refresh(); QTest.qWait(1); self.assertIsNone(self.row.ask); self.assertEqual((self.cfg, self.ran), ({"elem": "yes"}, []))
 
+    def test_installs_when_it_is_not_there(self):
+        self.st = {"state": "none", "can": ["install"], "pt": False, "step": "", "why": ""}; self.row.refresh(); self.row.offer(); self.assertIsNone(self.row.ask); self.assertTrue(self.row.undo.isHidden()); self.row.do.click(); self.assertIn("elgatito", self.row.ask.informativeText()); self.press("Not now"); self.assertEqual((self.ran, self.cfg), ([], {}))
+        self.row.do.click(); self.press("Install"); self.assertEqual(self.ran, ["install"]); self.st.update(can=[], step="Opening Kodi…"); self.row.refresh(); self.assertEqual(self.row.lbl.text(), "Elementum: Opening Kodi…"); self.assertTrue(self.row.do.isHidden())
+
+    def test_end_of_the_installation_is_told(self):
+        w = mock.Mock(playtab=None); self.cfg["elem"] = "yes"; qt.Win._elem_changed(w, False, "No internet"); w.say_toast.assert_called_once_with("No internet"); self.assertEqual(self.cfg, {"elem": "yes"}); qt.Win._elem_changed(w, True, ""); self.assertEqual(w.say_toast.call_args.args, ("Elementum installed",)); self.assertEqual(self.cfg, {"elem": ""})
+
+    def test_burst_alone_does_not_hide_the_installation(self):
+        w = mock.Mock(_elem_t=-9); w.eput.step = ""; w.eput.state.return_value = "none"
+        for there, want in ((False, "none"), (True, "on")):
+            with mock.patch.object(qt.koditv, "available", lambda: True), mock.patch.object(qt.elempatch, "there", lambda: there), mock.patch.object(qt.elempatch, "status", lambda: "on"): self.assertEqual(qt.Win.elem_state(w, True), want)
+
     def test_undo_is_confirmed(self): self.st = {"state": "on", "can": ["undo"], "pt": True}; self.row.refresh(); self.assertTrue(self.row.do.isHidden()); self.row.undo.click(); self.press("Not now"); self.assertEqual((self.ran, self.cfg), ([], {})); self.row.undo.click(); self.press("Undo"); self.assertEqual(self.ran, ["undo"])
 
     def test_result_says_when_kodi_has_to_restart(self):
