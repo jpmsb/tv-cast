@@ -1,6 +1,9 @@
 #!/bin/sh
 # Removes TV Cast. Asks before touching your settings.
 if [ "$(id -u)" = 0 ]; then echo "Run this without sudo: TV Cast lives in your user folder." >&2; exit 1; fi
-command -v python3 >/dev/null || { echo "Python 3.11 or newer is needed." >&2; exit 1; }
-python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "Python 3.11 or newer is needed." >&2; exit 1; }
-exec python3 -B "$(dirname "$0")/app/installer.py" --uninstall "$@"
+# The packages of the system are only seen by its own Python, not by one from pyenv, conda or a virtual environment.
+for P in /usr/bin/python3 python3; do
+    if "$P" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then exec "$P" -B "$(dirname "$0")/app/installer.py" --uninstall "$@"; fi
+done
+echo "Python 3.11 or newer is needed." >&2
+exit 1
