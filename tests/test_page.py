@@ -18,17 +18,22 @@ class PageTest(WebCase):
         try: self.b.wait(10)
         except subprocess.TimeoutExpired: self.b.kill(); self.b.wait(10)
 
+    def browser(self):
+        """Starts the browser and returns its port. The first start on a new machine can take long or stop halfway, so it is tried again."""
+        for n in range(3):
+            prof = self.tmp / f"chrome{n}"; f = prof / "DevToolsActivePort"; end = time.monotonic() + 30
+            self.b = subprocess.Popen([CHROME, "--headless=new", "--remote-debugging-port=0", "--remote-allow-origins=*", f"--user-data-dir={prof}", "--no-first-run", "--disable-gpu", "--window-size=390,844", "about:blank"], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+            while time.monotonic() < end and self.b.poll() is None:
+                if f.exists() and f.read_text().count("\n"): return int(f.read_text().split()[0])
+                time.sleep(.05)
+            self.close()
+        self.fail("the browser did not start")
+
     def setUp(self):
         faulthandler.dump_traceback_later(180, exit=True, file=sys.__stderr__); self.addCleanup(faulthandler.cancel_dump_traceback_later)          # a test that hangs says where instead of holding the CI for hours
-        super().setUp(); prof = self.tmp / "chrome"
-        self.b = subprocess.Popen([CHROME, "--headless=new", "--remote-debugging-port=0", "--remote-allow-origins=*", f"--user-data-dir={prof}", "--no-first-run", "--disable-gpu", "--window-size=390,844", "about:blank"], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-        self.addCleanup(self.close); f = prof / "DevToolsActivePort"
-        for _ in range(200):
-            if f.exists() and f.read_text().count("\n"): break
-            time.sleep(.05)
-        port = int(f.read_text().split()[0]); t = next(x for x in json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=15)) if x["type"] == "page")
+        super().setUp(); port = self.browser(); self.addCleanup(self.close); t = next(x for x in json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=15)) if x["type"] == "page")
         self.ws = WS("127.0.0.1", port, t["webSocketDebuggerUrl"].split(str(port), 1)[1]); self.ws.s.settimeout(15); self.n = 0; self.addCleanup(self.ws.kill); self.cdp("Runtime.enable")
-        self.cdp("Page.navigate", url=f"http://127.0.0.1:{self.web.port}/?t={self.TOKEN}"); self.until("document.readyState==='complete'&&typeof S!=='undefined'&&!!S&&S.state==='ok'")
+        self.cdp("Page.navigate", url=f"http://127.0.0.1:{self.web.port}/?t={self.TOKEN}"); self.until("document.readyState==='complete'&&typeof S!=='undefined'&&!!S&&S.state==='ok'", 30)
 
     def cdp(self, method, **p):
         self.n += 1; self.ws.send({"id": self.n, "method": method, "params": p}); end = time.monotonic() + 60
