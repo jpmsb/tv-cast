@@ -138,6 +138,16 @@ class StringsTest(unittest.TestCase):
                 h = sources.Search(log.name); h.poll(); pct, lines = h.text(); out = kodinav.progress("\n".join(lines), pct)
             self.assertEqual((out["pct"], out["label"], out["det"], out["note"]), (20, t[32044], (t[32050] % (1, 5)).split(" - ")[1], t[32051] % 1 + "\n" + t[32055] % ("b, c, d", 1)))
 
+    def test_search_of_elementum_itself_is_followed_too(self):
+        own = "2027-01-01 03:33:20.455 T:1 warning <general>: [plugin.video.elementum] INFO  burst        \u25b6 %s  \x1b[0m%s\n"; names = [{"id": "aa", "name": "Site A"}, {"id": "bb", "name": "Site B"}]; t = self.LANGS["en_gb"]
+        with tempfile.NamedTemporaryFile("w") as log, mock.patch.object(sources, "tr", t.get), mock.patch.object(sources.threading, "Thread", lambda target, daemon: mock.Mock(start=target)):
+            add = lambda *lines: (log.writelines(lines), log.flush(), h.poll()); h = sources.Search(log.name, lambda: names)
+            add(own % ("Search", "Searching episode with aa, bb")); self.assertEqual((h.on, h.text()[0]), (True, 0))
+            add(own % ("func1", "[aa] returned 7 results in 0.4 seconds")); self.assertEqual(h.text()[0], 50); self.assertIn("Site B", h.text()[1][-1])
+            add(own % ("func1", "[bb] returned 2 results in 0.9 seconds")); self.assertFalse(h.on); self.assertEqual(h.found, 9)
+            add(own % ("Search", "Searching movie with aa, bb"), own % ("func1", "[aa] returned 3 results in 1.0 seconds"), own % ("Search", "Search timed out after 30.0 seconds, some providers were too slow")); self.assertEqual((h.on, h.found), (False, 3))
+            burst = "[script.elementum.burst] Burstin' with Site A\n"; add(own % ("Search", "Searching movie with aa"), burst, own % ("func1", "[aa] returned 3 results in 1.0 seconds")); self.assertTrue(h.on); self.assertEqual(len(h.names), 2)
+
     def test_names_follow_the_language_of_kodi(self):
         for t in self.LANGS.values():
             with mock.patch.object(trail, "tr", t.get), mock.patch.object(nav, "tr", t.get):
