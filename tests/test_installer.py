@@ -130,10 +130,19 @@ class InstallerTest(unittest.TestCase):
         apt = lambda out: mock.patch.object(ins.subprocess, "run", return_value=mock.Mock(stdout=out))
         with apt("Package: ffmpeg\n\nPackage: b\n"): self.assertEqual(ins.pick(["ffmpeg", "a|b", "c"]), ["ffmpeg", "b", "c"])
         with apt(""): self.assertEqual(ins.pick(["a|b"]), ["a"])
+        with apt("Package: b\n"): self.assertEqual(ins.pick(["b", "x|y|"]), ["b"]); self.assertEqual(ins.pick(["x|b|"]), ["b"])
         with mock.patch.object(ins.subprocess, "run", side_effect=FileNotFoundError): self.assertEqual(ins.pick(["a|b"]), ["a"])
 
     def test_scripts(self):
         for f in ("install.sh", "uninstall.sh", "rtc/build.sh", "airplay/build.sh", "airplay-rx/build.sh"): self.assertTrue(os.access(ROOT / f, os.X_OK), f); self.assertEqual(os.system(f"sh -n '{ROOT / f}'"), 0)
+
+
+class SoundLibraryTest(unittest.TestCase):
+    def test_missing_sound_library_is_optional_and_told_apart_on_debian(self):
+        for ident, told in (("debian", True), ("fedora", False)):
+            with mock.patch.object(ins, "library", return_value=False), mock.patch.object(ins, "system", return_value=[ident]), mock.patch.object(ins, "pick", lambda names: [n for n in names if n[-1] != "|"]), mock.patch("builtins.print") as out: ins.check()
+            text = "\n".join(str(c.args[0]) for c in out.call_args_list if c.args); self.assertIn("- fdk-aac: sound over AirPlay (missing, optional)", text); self.assertEqual("non-free" in text, told); self.assertNotIn("|", text)
+        self.assertFalse(ins.library("libtvcast-missing.so.1")); self.assertTrue(ins.library("libc.so.6"))
 
 
 if __name__ == "__main__": unittest.main()
