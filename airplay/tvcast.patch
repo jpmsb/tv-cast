@@ -17,9 +17,142 @@ index a8d0354..b2e28cd 100644
 -	golang.org/x/sys v0.28.0 // indirect
  	golang.org/x/tools v0.28.0 // indirect
  )
+diff --git a/internal/airplay/aac_eld_fdk.go b/internal/airplay/aac_eld_fdk.go
+index 28a97bd..2bf86f0 100644
+--- a/internal/airplay/aac_eld_fdk.go
++++ b/internal/airplay/aac_eld_fdk.go
+@@ -3,26 +3,70 @@
+ package airplay
+ 
+ /*
+-#cgo pkg-config: fdk-aac
+-#include <fdk-aac/aacenc_lib.h>
++#cgo LDFLAGS: -ldl
++#include <dlfcn.h>
++#include <pthread.h>
++
++// tvcast: the library of the system is opened when the sound starts, so the program neither carries it nor needs it to run.
++// Only what is used of its public interface is declared here. It is the same in every libfdk-aac.so.2.
++typedef int INT;
++typedef unsigned int UINT;
++typedef unsigned char UCHAR;
++typedef short INT_PCM;
++typedef struct AACENCODER *HANDLE_AACENCODER;
++typedef int AACENC_ERROR;
++typedef struct { UINT maxOutBufBytes, maxAncBytes, inBufFillLevel, inputChannels, frameLength, nDelay, nDelayCore; UCHAR confBuf[64]; UINT confSize; } AACENC_InfoStruct;
++typedef struct { INT numBufs; void **bufs; INT *bufferIdentifiers, *bufSizes, *bufElSizes; } AACENC_BufDesc;
++typedef struct { INT numInSamples, numAncBytes; } AACENC_InArgs;
++typedef struct { INT numOutBytes, numInSamples, numAncBytes, bitResState; } AACENC_OutArgs;
++enum { AACENC_OK = 0, AACENC_INVALID_CONFIG = 0x23, IN_AUDIO_DATA = 0, OUT_BITSTREAM_DATA = 3, TT_MP4_RAW = 0, MODE_2 = 2 };
++enum { AACENC_AOT = 0x0100, AACENC_BITRATE = 0x0101, AACENC_SAMPLERATE = 0x0103, AACENC_SBR_MODE = 0x0104, AACENC_GRANULE_LENGTH = 0x0105,
++	AACENC_CHANNELMODE = 0x0106, AACENC_CHANNELORDER = 0x0107, AACENC_TRANSMUX = 0x0300 };
++
++static AACENC_ERROR (*p_open)(HANDLE_AACENCODER *, UINT, UINT);
++static AACENC_ERROR (*p_close)(HANDLE_AACENCODER *);
++static AACENC_ERROR (*p_encode)(HANDLE_AACENCODER, const AACENC_BufDesc *, const AACENC_BufDesc *, const AACENC_InArgs *, AACENC_OutArgs *);
++static AACENC_ERROR (*p_info)(HANDLE_AACENCODER, AACENC_InfoStruct *);
++static AACENC_ERROR (*p_set)(HANDLE_AACENCODER, UINT, UINT);
++static int fdk_ready;
++
++static void fdk_open(void) {
++	void *lib = dlopen("libfdk-aac.so.2", RTLD_NOW | RTLD_LOCAL);
++	if (!lib) return;
++	*(void **)&p_open = dlsym(lib, "aacEncOpen");
++	*(void **)&p_close = dlsym(lib, "aacEncClose");
++	*(void **)&p_encode = dlsym(lib, "aacEncEncode");
++	*(void **)&p_info = dlsym(lib, "aacEncInfo");
++	*(void **)&p_set = dlsym(lib, "aacEncoder_SetParam");
++	fdk_ready = p_open && p_close && p_encode && p_info && p_set;
++}
++
++static int doubletake_fdk_ready(void) {
++	static pthread_once_t once = PTHREAD_ONCE_INIT;
++	pthread_once(&once, fdk_open);
++	return fdk_ready;
++}
++
++static void doubletake_eld_close(HANDLE_AACENCODER *enc) { p_close(enc); }
+ 
+ static AACENC_ERROR doubletake_eld_open(HANDLE_AACENCODER *enc) {
+ 	AACENC_ERROR err;
+-	if ((err = aacEncOpen(enc, 0, 2)) != AACENC_OK) return err;
+-	if ((err = aacEncoder_SetParam(*enc, AACENC_AOT, 39)) != AACENC_OK) return err;
+-	if ((err = aacEncoder_SetParam(*enc, AACENC_SAMPLERATE, 44100)) != AACENC_OK) return err;
+-	if ((err = aacEncoder_SetParam(*enc, AACENC_CHANNELMODE, MODE_2)) != AACENC_OK) return err;
+-	if ((err = aacEncoder_SetParam(*enc, AACENC_CHANNELORDER, 1)) != AACENC_OK) return err;
+-	if ((err = aacEncoder_SetParam(*enc, AACENC_BITRATE, 128000)) != AACENC_OK) return err;
+-	if ((err = aacEncoder_SetParam(*enc, AACENC_TRANSMUX, TT_MP4_RAW)) != AACENC_OK) return err;
+-	if ((err = aacEncoder_SetParam(*enc, AACENC_SBR_MODE, 0)) != AACENC_OK) return err;
+-	if ((err = aacEncoder_SetParam(*enc, AACENC_GRANULE_LENGTH, 480)) != AACENC_OK) return err;
+-	return aacEncEncode(*enc, NULL, NULL, NULL, NULL);
++	if ((err = p_open(enc, 0, 2)) != AACENC_OK) return err;
++	if ((err = p_set(*enc, AACENC_AOT, 39)) != AACENC_OK) return err;
++	if ((err = p_set(*enc, AACENC_SAMPLERATE, 44100)) != AACENC_OK) return err;
++	if ((err = p_set(*enc, AACENC_CHANNELMODE, MODE_2)) != AACENC_OK) return err;
++	if ((err = p_set(*enc, AACENC_CHANNELORDER, 1)) != AACENC_OK) return err;
++	if ((err = p_set(*enc, AACENC_BITRATE, 128000)) != AACENC_OK) return err;
++	if ((err = p_set(*enc, AACENC_TRANSMUX, TT_MP4_RAW)) != AACENC_OK) return err;
++	// The library of Fedora comes without SBR and refuses the parameter that turns it off.
++	if ((err = p_set(*enc, AACENC_SBR_MODE, 0)) != AACENC_OK && err != AACENC_INVALID_CONFIG) return err;
++	if ((err = p_set(*enc, AACENC_GRANULE_LENGTH, 480)) != AACENC_OK) return err;
++	return p_encode(*enc, NULL, NULL, NULL, NULL);
+ }
+ 
+ static AACENC_ERROR doubletake_eld_frame_length(HANDLE_AACENCODER enc, UINT *frameLength) {
+ 	AACENC_InfoStruct info;
+-	AACENC_ERROR err = aacEncInfo(enc, &info);
++	AACENC_ERROR err = p_info(enc, &info);
+ 	if (err == AACENC_OK) *frameLength = info.frameLength;
+ 	return err;
+ }
+@@ -46,7 +90,7 @@ static AACENC_ERROR doubletake_eld_encode(HANDLE_AACENCODER enc, INT_PCM *pcm,
+ 	outDesc.bufSizes = outSizes;
+ 	outDesc.bufElSizes = outElSizes;
+ 	inArgs.numInSamples = nSamples;
+-	AACENC_ERROR err = aacEncEncode(enc, &inDesc, &outDesc, &inArgs, &outArgs);
++	AACENC_ERROR err = p_encode(enc, &inDesc, &outDesc, &inArgs, &outArgs);
+ 	*nOut = outArgs.numOutBytes;
+ 	return err;
+ }
+@@ -64,20 +108,23 @@ type eldEncoder struct {
+ }
+ 
+ func newELDEncoder() (*eldEncoder, error) {
++	if C.doubletake_fdk_ready() == 0 {
++		return nil, fmt.Errorf("%w: libfdk-aac.so.2 is missing or cannot be used", ErrAACELDUnavailable)
++	}
+ 	var enc C.HANDLE_AACENCODER
+ 	if result := C.doubletake_eld_open(&enc); result != C.AACENC_OK {
+ 		if enc != nil {
+-			C.aacEncClose(&enc)
++			C.doubletake_eld_close(&enc)
+ 		}
+ 		return nil, fmt.Errorf("open AAC-ELD encoder: FDK error %d", int(result))
+ 	}
+ 	var frameLen C.UINT
+ 	if result := C.doubletake_eld_frame_length(enc, &frameLen); result != C.AACENC_OK {
+-		C.aacEncClose(&enc)
++		C.doubletake_eld_close(&enc)
+ 		return nil, fmt.Errorf("read AAC-ELD encoder info: FDK error %d", int(result))
+ 	}
+ 	if frameLen != 480 {
+-		C.aacEncClose(&enc)
++		C.doubletake_eld_close(&enc)
+ 		return nil, fmt.Errorf("AAC-ELD encoder selected %d samples per frame, want 480", uint32(frameLen))
+ 	}
+ 	return &eldEncoder{enc: enc, frameLen: int(frameLen)}, nil
+@@ -111,7 +158,7 @@ func (e *eldEncoder) Encode(pcm, out []byte) (int, error) {
+ 
+ func (e *eldEncoder) Close() {
+ 	if e != nil && e.enc != nil {
+-		C.aacEncClose(&e.enc)
++		C.doubletake_eld_close(&e.enc)
+ 		e.enc = nil
+ 	}
+ }
 diff --git a/internal/airplay/abr.go b/internal/airplay/abr.go
 new file mode 100644
-index 0000000..626ff68
+index 0000000..19c73db
 --- /dev/null
 +++ b/internal/airplay/abr.go
 @@ -0,0 +1,113 @@
@@ -138,7 +271,7 @@ index 0000000..626ff68
 +}
 diff --git a/internal/airplay/abr_test.go b/internal/airplay/abr_test.go
 new file mode 100644
-index 0000000..0468b3f
+index 0000000..4a61e96
 --- /dev/null
 +++ b/internal/airplay/abr_test.go
 @@ -0,0 +1,77 @@
@@ -220,7 +353,7 @@ index 0000000..0468b3f
 +	}
 +}
 diff --git a/internal/airplay/audio.go b/internal/airplay/audio.go
-index b66b384..94c1cac 100644
+index b66b384..204dffb 100644
 --- a/internal/airplay/audio.go
 +++ b/internal/airplay/audio.go
 @@ -197,7 +197,9 @@ func StartAudioCapture(ctx context.Context, testTone bool, codec AudioCodec) (*A
@@ -235,7 +368,7 @@ index b66b384..94c1cac 100644
  	} else if exec.Command("gst-inspect-1.0", "pipewiresrc").Run() == nil {
  		srcArgs = []string{"pipewiresrc"}
 diff --git a/internal/airplay/capture.go b/internal/airplay/capture.go
-index ce30697..42aab44 100644
+index ce30697..68cc62b 100644
 --- a/internal/airplay/capture.go
 +++ b/internal/airplay/capture.go
 @@ -9,6 +9,7 @@ import (
@@ -389,7 +522,7 @@ index d517c78..7ccd426 100644
  				t.Errorf("VA pipeline is missing %q: %s", required, joined)
  			}
 diff --git a/internal/airplay/compatibility.go b/internal/airplay/compatibility.go
-index bb7780c..36f0e74 100644
+index bb7780c..9b4ddef 100644
 --- a/internal/airplay/compatibility.go
 +++ b/internal/airplay/compatibility.go
 @@ -2,6 +2,7 @@ package airplay
@@ -413,7 +546,7 @@ index bb7780c..36f0e74 100644
  		return AudioCodecALAC, nil
  	}
 diff --git a/internal/airplay/compatibility_test.go b/internal/airplay/compatibility_test.go
-index 8ac32de..80376c7 100644
+index 8ac32de..7773f16 100644
 --- a/internal/airplay/compatibility_test.go
 +++ b/internal/airplay/compatibility_test.go
 @@ -184,6 +184,15 @@ func TestScreenAudioCodecUsesAdvertisedFormatMask(t *testing.T) {
@@ -433,7 +566,7 @@ index 8ac32de..80376c7 100644
  	info := &ReceiverInfo{SupportedFormats: StreamFormats{ScreenStream: 0x800000}}
  	policy, err := compatibilityForReceiver(info, false, false)
 diff --git a/internal/airplay/event_channel.go b/internal/airplay/event_channel.go
-index f77d692..ec962d7 100644
+index f77d692..1c8da26 100644
 --- a/internal/airplay/event_channel.go
 +++ b/internal/airplay/event_channel.go
 @@ -226,7 +226,8 @@ func readEventRequest(reader *bufio.Reader) (eventRequest, error) {
@@ -492,7 +625,7 @@ index d58a3e1..676f7b4 100644
  		dbg("[SEND] video frame seq=%d spent %v waiting for/local-writing to the TCP socket", s.frameSeq, writeEnded.Sub(writeStarted))
 diff --git a/internal/airplay/send_timeout.go b/internal/airplay/send_timeout.go
 new file mode 100644
-index 0000000..9e01bf8
+index 0000000..64445fa
 --- /dev/null
 +++ b/internal/airplay/send_timeout.go
 @@ -0,0 +1,14 @@
