@@ -171,7 +171,11 @@ AIRPLAY_LINES = ((re.compile(r"\[NET\] sending stopped after (?P<s>[\d.]+) s: (?
                  (re.compile(r"\[ABR\] could not adjust the encoder: (?P<error>.*)"), tr("[ABR] could not adjust the encoder: {error}")))
 
 
+NO_SOUND = "AAC-ELD encoder is unavailable"
+
+
 def airplay_line(line):
+    if NO_SOUND in line: return tr("Casting without sound. Install the fdk-aac library to hear it on the TV.")
     for rx, text in AIRPLAY_LINES:
         if m := rx.search(line): return line[:m.start()] + text.format(**m.groupdict())
     return line
@@ -279,7 +283,7 @@ def run_airplay(a, target, node, fd, size):
                     if "[NET]" in line:   # without an answer from the TV, the goodbye of doubletake may wait forever
                         t = threading.Timer(3, p.kill); t.daemon = True; t.start()
                     if line and (adaptive or "[ABR]" not in line):
-                        try: print(airplay_line(line)[-200:], flush=True)
+                        try: print("@@NOSOUND\n" * (NO_SOUND in line) + airplay_line(line)[-200:], flush=True)
                         except OSError: pass
                 else:
                     buf.append(c)
