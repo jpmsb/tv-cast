@@ -86,5 +86,17 @@
  "the channel is already in use by another copy of TV Cast": "o canal já está em uso por outra cópia do TV Cast",
  "{n} item": "{n} item",
  "{n} items": "{n} itens",
- "{n} of {total}": "{n} de {total}"
+ "{n} of {total}": "{n} de {total}",
+ "Getting the official repository…": "Obtendo o repositório oficial…",
+ "Kodi is installing it…": "O Kodi está instalando…",
+ "Opening Elementum for the first time…": "Abrindo o Elementum pela primeira vez…",
+ "First install or update the TV Cast add-on for Kodi, in the Play media tab on the computer.": "Antes, instale ou atualize o add-on do TV Cast para o Kodi, na aba Reproduzir do computador.",
+ "The TV Cast add-on did not answer. In Kodi, turn it on in Add-ons > My add-ons > Services > TV Cast": "O add-on do TV Cast não respondeu. No Kodi, ative em Add-ons > Meus add-ons > Serviços > TV Cast",
+ "Restart Kodi to finish updating the TV Cast add-on, then try again": "Reinicie o Kodi para terminar de atualizar o add-on do TV Cast e tente de novo",
+ "Could not download the official repository. Check the internet connection and try again": "Falha ao baixar o repositório oficial. Verifique a conexão com a internet e tente de novo",
+ "The official repository did not answer. GitHub limits the requests per hour, so try again later": "O repositório oficial não respondeu. O GitHub limita os pedidos por hora, então tente mais tarde",
+ "Stop the video before installing": "Pare o vídeo antes de instalar",
+ "Close the window that is open in Kodi and try again": "Feche a janela que está aberta no Kodi e tente de novo",
+ "Kodi closed before the end. Try again": "O Kodi fechou antes do fim. Tente de novo",
+ "Kodi did not install Elementum. Try again": "O Kodi não instalou o Elementum. Tente de novo"
 }
