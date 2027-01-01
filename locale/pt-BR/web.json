@@ -884,5 +884,11 @@
  "By cable or over the network": "Pelo cabo ou pela rede",
  "Over the network": "Pela rede",
  "3. Choose Add to Home Screen.": "3. Escolha Adicionar à Tela de Início.",
- "Lower button, ✕ or A": "Botão de baixo, ✕ ou A"
+ "Lower button, ✕ or A": "Botão de baixo, ✕ ou A",
+ "Install Elementum": "Instalar o Elementum",
+ "Not installed": "Não instalado",
+ "Adds movies and TV shows to Kodi.": "Add-on de filmes e séries para o Kodi.",
+ "Installing…": "Instalando…",
+ "Elementum installed": "Elementum instalado",
+ "Elementum is an add-on by elgatito, under the MIT license, and is not part of TV Cast. Kodi downloads the latest version from the official repository of the project, which also brings the updates.": "O Elementum é um add-on de elgatito, sob a licença MIT, e não faz parte do TV Cast. O Kodi baixa a versão mais recente do repositório oficial do projeto, que também traz as atualizações."
 }
