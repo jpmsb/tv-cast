@@ -16,6 +16,7 @@ import xbmcvfs
 
 import progress
 import covers
+import elementum_install
 import sources
 import skin
 import trail
@@ -117,6 +118,7 @@ class Nav(threading.Thread):
         self.hunt = sources.Search(LOG)
         self.skin = skin.Skin()
         self.trail = trail.Trail()
+        self.inst, self.told = None, {}
         self.reset()
 
     def reset(self):
@@ -161,6 +163,14 @@ class Nav(threading.Thread):
     def send(self, **d):
         with self.out_l:
             self.c.sendall(json.dumps(d).encode() + b"\n")
+
+    def tell_install(self, **d):
+        """TV Cast may have closed in the meantime."""
+        self.told = d
+        try:
+            self.send(elem=d)
+        except (OSError, AttributeError):
+            pass
 
     def session(self):
         self.watch = False
@@ -538,6 +548,13 @@ class Nav(threading.Thread):
                 threading.Thread(target=self.svc.go_on, args=(d["recent"], lambda t: self.send(msg=t)), daemon=True).start()
         elif "torrent" in d:
             threading.Thread(target=self.svc.open_torrent, args=(str(d["torrent"]), lambda t: self.send(msg=t)), daemon=True).start()
+        elif d.get("install") == "elementum":
+            if self.inst and self.inst.is_alive():               # TV Cast lost the connection in the middle: it goes on from here
+                self.tell_install(**self.told)
+            else:
+                self.told = {}
+                self.inst = elementum_install.Install(rpc, self.tell_install, self.mon, lambda: bool(self.svc.s or self.svc.panel or C("Player.HasMedia")))
+                self.inst.start()
         elif "art" in d:
             self.covers.ask([str(d["art"])], True)
         elif "want" in d:
