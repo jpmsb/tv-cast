@@ -6,7 +6,7 @@ from unittest import mock
 os.environ["TVCAST_LANG"] = "en"
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
-import kodilink, kodinav
+import eleminstall, kodilink, kodinav
 
 
 class QueueTest(unittest.TestCase):
@@ -43,6 +43,49 @@ class RecentTest(unittest.TestCase):
         h = kodinav.NavHub(); h.conn = c = object(); h._take({"recent": [["a" * 16, "A", "S01E02", "k1", 900, 6000]]}, c); self.assertEqual(h.delta()[1]["recent"], [["a" * 16, "A", "S01E02", "?", 900, 6000]])
         h._take({"arts": {"k1": "/x.jpg"}}, c); self.assertEqual(h.delta()[1]["recent"][0][3], "k1"); sent = []; h.tell = lambda **d: sent.append(d) or True
         self.assertTrue(h.command({"cmd": "recent", "id": "a" * 16, "then": "play"})["ok"]); self.assertFalse(h.command({"cmd": "recent", "id": "../x", "then": "play"})["ok"]); self.assertFalse(h.command({"cmd": "recent", "id": "a" * 16})["ok"]); self.assertEqual(sent, [{"recent": "a" * 16, "then": "play"}])
+
+
+class InstallElementumTest(unittest.TestCase):
+    def setUp(self):
+        self.hub = kodinav.NavHub(); self.hub.conn = object(); self.sent = []; self.hub.tell = lambda **d: self.sent.append(d) or True; self.news = []; self.ok = True
+        p = mock.patch.object(kodilink, "installed", lambda: self.ok); p.start(); self.addCleanup(p.stop); self.i = eleminstall.Install(self.hub, lambda new, err: self.news.append(err or new))
+
+    def until(self, f):
+        end = time.time() + 4
+        while time.time() < end and not f(): time.sleep(.01)
+        self.assertTrue(f())
+
+    def tell(self, **d): self.hub._take({"elem": d}, self.hub.conn)
+
+    def test_steps_reach_the_screens_and_the_end_is_announced_once(self):
+        self.assertEqual(self.i.state()["can"], ["install"]); self.assertEqual(self.i.start(), ""); self.assertEqual(self.i.start(), ""); self.until(lambda: self.sent); self.assertEqual(self.sent, [{"install": "elementum"}])
+        for s, text in (("repo", "Getting"), ("kodi", "installing"), ("start", "first time")): self.tell(step=s); self.assertIn(text, self.i.state()["step"]); self.assertEqual(self.i.state()["can"], [])
+        self.tell(step="done"); self.until(lambda: self.news[-1]); self.assertEqual((self.news.count(True), self.i.step, self.i.err), (1, "", "")); self.tell(step="repo"); self.assertEqual(self.i.step, "")
+
+    def test_reason_is_shown_and_it_can_be_tried_again(self):
+        self.i.start(); self.until(lambda: self.sent); self.tell(err="busy"); self.until(lambda: not self.i.step); self.assertIn("GitHub", self.i.state()["why"]); self.assertEqual(self.i.state()["can"], ["install"]); self.assertNotIn(True, self.news); self.i.start(); self.assertEqual(self.i.state()["why"], "")
+        self.until(lambda: len(self.sent) == 2); self.hub.conn = None
+        with mock.patch.object(eleminstall.koditv, "age", lambda: None): self.until(lambda: not self.i.step)
+        self.assertIn("closed", self.i.err); self.assertEqual(self.news[-1], self.i.err)
+
+    def test_follows_again_after_the_connection_drops(self):
+        self.i.start(); self.until(lambda: self.sent); self.tell(step="kodi"); self.hub.conn = object(); self.until(lambda: len(self.sent) == 2); self.assertIn("installing", self.i.state()["step"]); self.tell(step="done"); self.until(lambda: True in self.news)
+
+    def test_kodi_that_does_not_open(self):
+        self.hub.conn = None; self.hub.command = lambda d: {"ok": True}
+        with mock.patch.object(eleminstall.koditv, "age", lambda: None): self.i.start(); self.until(lambda: not self.i.step)
+        self.assertEqual(self.i.err, "Kodi did not open")
+
+    def test_add_on_that_does_not_know_the_request(self):
+        with mock.patch.object(eleminstall, "ANSWER", 0): self.i.start(); self.until(lambda: not self.i.step)
+        self.assertIn("Restart Kodi", self.i.err)
+
+    def test_without_the_current_add_on_nothing_starts(self): self.ok = False; self.assertIn("add-on", self.i.start()); self.assertEqual((self.i.state()["can"], self.sent), ([], []))
+
+    def test_opens_kodi_first(self):
+        conn, self.hub.conn = self.hub.conn, None; asked = []; self.hub.command = lambda d: asked.append(d["cmd"]) or setattr(self.hub, "want", ("opening", 0)) or {"ok": True}
+        with mock.patch.object(eleminstall.koditv, "age", lambda: None): self.i.start(); self.until(lambda: asked); self.hub.conn = conn; self.until(lambda: self.sent)
+        self.assertEqual(asked, ["launch"]); self.tell(step="done"); self.until(lambda: True in self.news)
 
 
 class DownloadsTest(unittest.TestCase):
