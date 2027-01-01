@@ -1,7 +1,7 @@
 """Installs, updates and removes TV Cast in the folder of the user, without root. Opened by install.sh and uninstall.sh.
 
 Nothing is installed in the system: for what is missing, it only shows the command."""
-import argparse, hashlib, importlib, os, re, shlex, shutil, signal, subprocess, sys, time
+import argparse, ctypes, hashlib, importlib, os, re, shlex, shutil, signal, subprocess, sys, time
 from pathlib import Path
 
 import elempatch, entries, kodilink, tvcast
@@ -22,8 +22,8 @@ PORTS = "8765-8799/tcp", "8765-8799/udp", "7100-7102/tcp", "7100-7102/udp"
 # what each part needs to be built: file, sources, commands, and the packages by family of distribution
 PARTS = {
     "rtc": ("tvcast-rtc", ("go.mod", "go.sum", "main.go", "build.sh"), ("go",), {"suse": "go", "fedora": "golang", "debian": "golang-go", "arch": "go"}),
-    "airplay": ("doubletake", (".rev", "tvcast.patch", "build.sh"), ("go", "git", "gcc", "pkg-config"),
-                {"suse": "go git gcc pkgconf-pkg-config fdk-aac-devel", "fedora": "golang git gcc pkgconf-pkg-config fdk-aac-free-devel", "debian": "golang-go git gcc pkgconf libfdk-aac-dev", "arch": "go git gcc pkgconf libfdk-aac"}),
+    "airplay": ("doubletake", (".rev", "tvcast.patch", "build.sh"), ("go", "git", "gcc"),
+                {"suse": "go git gcc", "fedora": "golang git gcc", "debian": "golang-go git gcc libc6-dev", "arch": "go git gcc"}),
     "airplay-rx": ("uxplay", (".rev", "build.sh"), ("git", "cmake", "g++", "make", "pkg-config"),
                    {"suse": "git cmake gcc-c++ make pkgconf-pkg-config libplist-2_0-devel libopenssl-devel gstreamer-devel gstreamer-plugins-base-devel avahi-compat-mDNSResponder-devel",
                     "fedora": "git cmake gcc-c++ make pkgconf-pkg-config libplist-devel openssl-devel gstreamer1-devel gstreamer1-plugins-base-devel avahi-compat-libdns_sd-devel",
@@ -45,6 +45,9 @@ def typelib(**want):
 
 
 def command(*names): return all(shutil.which(n) for n in names)
+def library(name):
+    try: return bool(ctypes.CDLL(name))
+    except OSError: return False
 def element(*names): return command("gst-inspect-1.0") and all(tvcast.have(n) for n in names)
 
 
@@ -68,6 +71,7 @@ def needs():
         ("pactl", tr("sound of the computer"), True, command("pactl"), P("pulseaudio-utils", "pulseaudio-utils", "pulseaudio-utils", "libpulse")),
         ("KScreen", tr("virtual monitor and TV as a screen"), False, command("kscreen-doctor"), P("libkscreen6-plugin", "libkscreen", "libkscreen-bin|libkf5screen-bin", "libkscreen")),
         ("GStreamer libav", tr("sound in the compatible mode"), False, element("avenc_aac"), P("gstreamer-plugins-libav", "gstreamer1-plugin-libav", "gstreamer1.0-libav", "gst-libav")),
+        ("fdk-aac", tr("sound over AirPlay"), False, library("libfdk-aac.so.2"), P("libfdk-aac2", "fdk-aac-free", "libfdk-aac2t64|libfdk-aac2|", "libfdk-aac")),
         ("AT-SPI", tr("warning of text fields on the phone"), False, typelib(Atspi="2.0"), P("typelib-1_0-Atspi-2_0", "at-spi2-core", "gir1.2-atspi-2.0", "at-spi2-core")),
         ("yt-dlp", tr("YouTube and other sites"), False, command("yt-dlp"), P("yt-dlp", "yt-dlp", "yt-dlp", "yt-dlp")),
         ("Node.js", tr("all the qualities of YouTube"), False, command("deno") or command("node"), P("nodejs-default", "nodejs", "nodejs", "deno")),
@@ -87,11 +91,12 @@ def family():
 
 
 def pick(names):
-    """Of names separated by |, the first one that apt knows: a single unknown name makes it refuse the whole command."""
-    every = [x for n in names for x in n.split("|")]
+    """Of names separated by |, the first one that apt knows: a single unknown name makes it refuse the whole command.
+    A list that ends with | is left out when it knows none, as with what comes from a part of the repository that is turned off."""
+    every = [x for n in names for x in n.split("|") if x]
     try: known = set(re.findall(r"^Package: (.+)$", subprocess.run(["apt-cache", "show", "--no-all-versions", *every], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout, re.M))
     except OSError: known = set()
-    return [next((x for x in n.split("|") if x in known), n.split("|")[0]) for n in names]
+    return [x for n in names if (x := next((x for x in n.split("|") if x in known), "" if n.endswith("|") else n.split("|")[0]))]
 
 
 def get(packages):
@@ -127,6 +132,7 @@ def check():
         if family() == "fedora": say(tr("First, turn on the RPM Fusion repository, which has the H.264 encoder, the complete FFmpeg and Kodi."))
         say(tr("To install what is missing, run:") if cmd else tr("Install what is missing with the package manager of your system."))
         if cmd: say(f"    {cmd}")
+        if system()[0] == "debian" and not library("libfdk-aac.so.2"): say(tr("The fdk-aac library is in the non-free component of Debian. With it turned on, run:")); say("    sudo apt install libfdk-aac2t64")
         if family() == "fedora" and command("ffmpeg"): say(tr("To replace the reduced FFmpeg:")); say("    sudo dnf swap ffmpeg-free ffmpeg --allowerasing")
     print(); return not any(m for m, _ in lack)
 
@@ -224,7 +230,6 @@ def build(auto):
         if part == "airplay-rx" and command("uxplay"): say(text, "✓"); continue
         if not command(*tools):
             say(tr("{part}: left out. To build it, run the command below and then this installer again:", part=text), "-"); say("    " + (get([packages]) or " ".join(tools)))
-            if part == "airplay" and system()[0] == "debian": say(tr("libfdk-aac-dev comes from the non-free component of Debian."))
             continue
         if not ask(tr("{part}. Download and build it? It may take a few minutes", part=text), default, auto): continue
         try: ok = subprocess.run(["sh", str(TARGET / part / "build.sh")], stdin=subprocess.DEVNULL).returncode == 0
