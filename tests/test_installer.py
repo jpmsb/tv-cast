@@ -32,7 +32,7 @@ class InstallerTest(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); self.home = h = Path(d.name); self.src = h / "download"; self.target = h / ".local/share/tvcast"; self.built = []; self.answers = {}
         for f in ("app/tvcast_qt.py", "app/installer.py", "web/index.html", "kodi/a.py", "kodi/addon.xml", "kodi/__pycache__/a.pyc", *(f"{p}/{n}" for p, v in ins.PARTS.items() for n in v[1])): (self.src / f).parent.mkdir(parents=True, exist_ok=True); (self.src / f).write_text("1")
-        for o, k, v in ((ins, "SRC", self.src), (ins, "TARGET", self.target), (ins, "NEW", self.target.with_name(".tvcast-new")), (ins, "OLD", self.target.with_name(".tvcast-old")), (ins, "elsewhere", lambda: False), (ins, "COMMAND", h / ".local/bin/tvcast"), (ins, "CONFIG", [h / ".config/tvcast.json"]), (tvcast, "CFG", h / ".config/tvcast.json"), (elempatch, "KODI", h / ".kodi"), (ins, "check", lambda: True), (ins, "firewall", lambda: None), (ins, "runs", lambda f: True), (ins, "running", lambda installed=True: []),
+        for o, k, v in ((ins, "SRC", self.src), (ins, "TARGET", self.target), (ins, "NEW", self.target.with_name(".tvcast-new")), (ins, "OLD", self.target.with_name(".tvcast-old")), (ins, "elsewhere", lambda: False), (ins, "COMMAND", h / ".local/bin/tvcast"), (ins, "CONFIG", [h / ".config/tvcast.json"]), (tvcast, "CFG", h / ".config/tvcast.json"), (elempatch, "KODI", h / ".kodi"), (ins, "check", lambda: []), (ins, "firewall", lambda: None), (ins, "runs", lambda f: True), (ins, "running", lambda installed=True: []),
                         (ins, "command", lambda *n: "uxplay" not in n), (ins, "ask", lambda text, default, auto=False: next((v for k, v in self.answers.items() if k in text), default)), (ins.Path, "home", lambda: h), (ins.subprocess, "run", self.build), (ins.subprocess, "Popen", mock.Mock()), (ins.kodilink, "SRC", self.src / "kodi")):
             p = mock.patch.object(o, k, v); p.start(); self.addCleanup(p.stop)
         self.args = argparse.Namespace(yes=True, check=False)
@@ -103,7 +103,7 @@ class InstallerTest(unittest.TestCase):
 
     def test_check_never_asks_or_installs(self):
         self.args = argparse.Namespace(yes=False, check=True)
-        with mock.patch.object(ins, "check", return_value=False), mock.patch.object(ins, "ask", side_effect=AssertionError): self.assertEqual(self.go(), 1)
+        with mock.patch.object(ins, "check", return_value=[("x", True, {})]), mock.patch.object(ins, "ask", side_effect=AssertionError): self.assertEqual(self.go(), 1)
         with mock.patch.object(ins, "ask", side_effect=AssertionError): self.assertEqual(self.go(), 0)
         self.assertEqual(self.files(), set())
 
@@ -143,6 +143,89 @@ class SoundLibraryTest(unittest.TestCase):
             with mock.patch.object(ins, "library", return_value=False), mock.patch.object(ins, "system", return_value=[ident]), mock.patch.object(ins, "pick", lambda names: [n for n in names if n[-1] != "|"]), mock.patch("builtins.print") as out: ins.check()
             text = "\n".join(str(c.args[0]) for c in out.call_args_list if c.args); self.assertIn("- fdk-aac: sound over AirPlay (missing, optional)", text); self.assertEqual("non-free" in text, told); self.assertNotIn("|", text)
         self.assertFalse(ins.library("libtvcast-missing.so.1")); self.assertTrue(ins.library("libc.so.6"))
+
+
+class OfferTest(unittest.TestCase):
+    """The commands for what is missing, which only run when the user agrees."""
+    LACK = [("FFmpeg", True, dict.fromkeys(("suse", "fedora", "debian", "arch"), "ffmpeg")), ("Kodi", False, dict.fromkeys(("suse", "fedora", "debian", "arch"), "kodi"))]
+
+    def setUp(self):
+        self.ran, self.asked, self.answers, self.codes, self.repos, self.off, self.fixed = [], [], {}, {}, {}, {}, False
+        for k, v in (("os_release", lambda: self.release), ("repository", lambda n, on=True: (self.repos if on else self.off).get(n, "")), ("image", lambda: self.fixed), ("command", lambda *n: "sudo" in n or self.reduced and "ffmpeg" in n), ("ask", self.ask), ("pick", lambda n: n)): p = mock.patch.object(ins, k, v); p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(ins.subprocess, "Popen", lambda c: self.ran.append(" ".join(c)) or mock.Mock(wait=lambda: self.codes.get(" ".join(c[1:3]), self.codes.get(c[1], 0)))); p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(ins.sys, "stdin", mock.Mock(isatty=lambda: True)); p.start(); self.addCleanup(p.stop); self.on("fedora", VERSION_ID="45")
+
+    def on(self, ident, reduced=False, **k): self.release, self.reduced = {"ID": ident, **k}, reduced; self.ran.clear(); self.asked.clear()
+    def ask(self, text, default, auto=False, eof=None): self.asked.append((text, default)); return next((v for k, v in self.answers.items() if k in text), default)
+
+    def offer(self, *a):
+        with contextlib.redirect_stdout(io.StringIO()): return ins.offer(self.LACK, *a)
+
+    def test_nothing_runs_without_a_person_to_ask(self):
+        self.answers = {"": True}; self.assertFalse(self.offer(True))
+        with mock.patch.object(ins.sys, "stdin", mock.Mock(isatty=lambda: False)): self.assertFalse(self.offer())
+        with mock.patch.object(ins, "command", lambda *n: False): self.assertFalse(self.offer())
+        self.assertEqual((self.ran, self.asked), ([], []))
+
+    def test_refusing_runs_nothing(self): self.answers = {"what is missing": False}; self.assertFalse(self.offer()); self.assertEqual(self.ran, [])
+
+    def test_repository_of_others_needs_an_explicit_yes(self):
+        self.assertFalse(self.offer()); self.assertEqual(self.ran, []); self.assertEqual(self.asked[-1][1], False); self.answers = {"repository": True}; self.assertTrue(self.offer())
+        self.assertEqual(self.ran, ["sudo dnf install https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-45.noarch.rpm", "sudo dnf install --allowerasing ffmpeg kodi"])
+        self.ran.clear(); self.codes = {"dnf": 1}; self.offer(); self.assertEqual(len(self.ran), 1); self.on("fedora-based", ID_LIKE="fedora"); self.assertFalse(self.offer()); self.assertEqual(self.ran, [])
+
+    def test_repository_only_holds_back_what_comes_from_it(self):
+        with mock.patch.object(self, "LACK", [("PyQt6", True, {"fedora": "pyqt"}), self.LACK[1]]):
+            self.offer(); self.assertEqual(self.ran, ["sudo dnf install pyqt"]); self.on("fedora-based", ID_LIKE="fedora"); self.offer(); self.assertEqual(self.ran, ["sudo dnf install pyqt"])
+            self.on("fedora", VERSION_ID="45"); self.answers = {"optional": False}; self.offer(); self.assertEqual(self.ran, ["sudo dnf install pyqt"]); self.assertNotIn("repository", " ".join(t for t, _ in self.asked))
+
+    def test_repository_that_is_off_is_turned_on(self):
+        self.answers = {"repository": True}; self.off = {"packman": "my packman", "rpmfusion-free": "rpmfusion-free"}; self.offer(); self.assertEqual(self.ran[0], "sudo dnf config-manager setopt rpmfusion-free.enabled=1")
+        self.on("opensuse-leap", True, ID_LIKE="suse opensuse"); self.offer(); self.assertEqual(self.ran, ["sudo zypper modifyrepo --enable my packman", "sudo zypper dist-upgrade --from my packman --allow-vendor-change", "sudo zypper install ffmpeg kodi"])
+
+    def test_system_that_comes_as_an_image_gets_no_commands(self): self.fixed = True; self.assertFalse(self.offer()); self.assertEqual((self.asked, ins.steps(self.LACK), ins.missing_repository(self.LACK)), ([], [], ""))
+
+    def test_source_of_apt_that_fails_does_not_stop_the_rest(self): self.on("ubuntu", ID_LIKE="debian"); self.codes = {"apt update": 100}; self.offer(); self.assertEqual(self.ran, ["sudo apt update", "sudo apt install ffmpeg kodi"])
+
+    def test_leaving_during_a_command_waits_for_it_and_ends(self):
+        p = mock.Mock(wait=mock.Mock(side_effect=[KeyboardInterrupt, 0]))
+        with mock.patch.object(ins.subprocess, "Popen", return_value=p), contextlib.redirect_stdout(io.StringIO()): self.assertRaises(KeyboardInterrupt, ins.run, "sudo x")
+        self.assertEqual(p.wait.call_count, 2)
+
+    def test_reduced_ffmpeg_is_replaced(self):
+        self.repos = {"packman": "my packman"}; self.on("opensuse-tumbleweed", True, ID_LIKE="opensuse suse"); self.offer(); self.assertEqual(self.ran, ["sudo zypper dist-upgrade --from my packman --allow-vendor-change", "sudo zypper install ffmpeg kodi"])
+        self.on("opensuse-tumbleweed", ID_LIKE="opensuse suse"); self.codes = {"zypper": 107}; self.offer(); self.assertEqual(self.ran, ["sudo zypper install ffmpeg kodi"])
+
+    def test_optional_parts_can_be_left_out(self):
+        self.on("debian"); self.answers = {"optional": False}; self.offer(); self.assertEqual(self.ran, ["sudo apt update", "sudo apt install ffmpeg"]); self.assertIn("Kodi", self.asked[-1][0])
+        self.on("arch"); self.answers = {}; self.offer(); self.assertEqual(self.ran, ["sudo pacman -Syu --needed ffmpeg kodi"])
+        with mock.patch.object(self, "LACK", self.LACK[1:]): self.assertFalse(self.offer())
+
+    def test_install_starts_again_after_the_commands_and_asks_only_once(self):
+        a = argparse.Namespace(yes=False, check=False)
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(ins, "check", return_value=self.LACK), mock.patch.object(ins, "offer", return_value=True) as offer, mock.patch.object(ins.os, "execve", side_effect=SystemExit) as again:
+            self.assertRaises(SystemExit, ins.install, a); self.assertEqual(again.call_args.args[2]["TVCAST_OFFERED"], "1"); self.answers = {"without what is missing": False}
+            with mock.patch.dict(os.environ, TVCAST_OFFERED="1"): self.assertEqual(ins.install(a), 1); self.assertNotIn("TVCAST_OFFERED", os.environ)
+        offer.assert_called_once()
+
+
+class AskTest(unittest.TestCase):
+    def test_end_of_the_input_is_not_a_yes_when_told_so(self):
+        with mock.patch.object(ins.sys, "stdin", mock.Mock(isatty=lambda: True)), mock.patch("builtins.input", side_effect=EOFError), contextlib.redirect_stdout(io.StringIO()): self.assertIs(ins.ask("x", True), True); self.assertIs(ins.ask("x", True, eof=False), False)
+
+
+class TypelibTest(unittest.TestCase):
+    def test_empty_folder_of_gi_counts_as_missing(self):
+        with mock.patch.dict(sys.modules, gi=type(sys)("gi")): self.assertFalse(ins.typelib(Gst="1.0"))
+
+
+class RepositoryTest(unittest.TestCase):
+    def test_only_one_that_is_on_counts(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.repo"; real = ins.Path
+            with mock.patch.object(ins, "Path", lambda p: real(d) if "yum" in str(p) else real(d) / "none" if "zypp" in str(p) else real(p)):
+                for text, want in (("[extra]\nenabled=1\nbaseurl=https://x/Packman/suse\n", "extra"), ("[packman]\nenabled=0\n", ""), ("[packman]\nname=%x\n", "packman"), ("[packman-debuginfo]\nenabled=1\n", ""), ("broken", ""), ("[other]\nenabled=1\n", "")): f.write_text(text); self.assertEqual(ins.repository("packman"), want, text)
+                f.write_text("[packman]\nenabled=0\n"); self.assertEqual(ins.repository("packman", False), "packman"); f.write_text("[packman]\nenabled=On\n"); self.assertEqual((ins.repository("packman", False), ins.repository("packman")), ("", "packman"))
 
 
 if __name__ == "__main__": unittest.main()
