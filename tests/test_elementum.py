@@ -58,13 +58,13 @@ class ElementumTest(unittest.TestCase):
         self.install(); p = self.root / NAV; p.write_bytes(b"# new\n# lines\n" + p.read_bytes()); before = self.files(); self.assertEqual(self.state(), "off"); ep.run("apply"); self.assertEqual(self.state(), "on"); ep.run("undo"); self.assertEqual(self.files(), before)
 
     def test_an_update_that_changes_the_code_is_left_alone(self):
-        self.install(MAIN); p = self.root / NAV; p.write_bytes(p.read_bytes().replace(b"from elementum.osarch import PLATFORM", b"from elementum.osarch import OTHER")); before = self.files()
+        self.install(MAIN); p = self.root / NAV; p.write_bytes(p.read_bytes().replace(b"import to_unicode", b"import other")); before = self.files()
         self.assertEqual((self.state(), ep.status()["can"]), ("other", [])); self.assertRaises(OSError, ep.run, "apply"); self.assertEqual(self.files(), before)
 
     def test_an_update_removes_the_improvements(self): self.install(); ep.run("apply"); (self.root / NEW).unlink(); self.install(); self.assertEqual(self.state(), "off"); ep.run("apply"); self.assertEqual(self.state(), "on")
 
     def test_one_addon_that_does_not_accept(self):
-        self.install(); before = self.files(); ep.run("apply"); self.install(MAIN); (self.root / NEW).unlink(); p = self.root / NAV; p.write_bytes(p.read_bytes().replace(b"import PLATFORM", b"import OTHER"))
+        self.install(); before = self.files(); ep.run("apply"); self.install(MAIN); (self.root / NEW).unlink(); p = self.root / NAV; p.write_bytes(p.read_bytes().replace(b"import to_unicode", b"import other"))
         self.assertEqual((self.state(), ep.status()["can"]), ("other", ["undo"])); now = self.files(); self.assertRaises(OSError, ep.run, "apply"); self.assertEqual(self.files(), now); ep.run("undo"); self.assertEqual({**self.files(), str(p.relative_to(self.kodi)): 0}, {**before, str(p.relative_to(self.kodi)): 0})
 
     def test_ambiguous_place(self): h = [(9, 9, [b"a"], [b"b"])]; self.assertIsNone(ep.change(b"a\nx\na\n", h)); self.assertEqual(ep.change(b"x\na\n", h), b"x\nb\n")
