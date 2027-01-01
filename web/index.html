@@ -406,7 +406,7 @@ body.typing nav,body.typing .now,body.typing .fbar{display:none}
      <label class="li hide" id="pwd-row" data-ic="kbd" data-c="#5e5ce6"><span class="lx"><span>Detect text and password fields</span><small>Uses the accessibility service. Reopen the programs that are already open</small></span><input type="checkbox" class="sw" id="pc-pwd"></label></div></div>
    <div id="el-box" class="hide"><h3 class="cap">Kodi</h3><div class="list">
      <label class="li hide" id="dl-row" data-ic="down2" data-c="#30b14f"><span class="lx"><span>Download while paused</span><small>Shows on the TV how much was downloaded and how much is left in Elementum videos</small></span><input type="checkbox" class="sw" id="dl-tv"></label>
-     <button class="li hide" id="el-row" data-sheet="sh-elem" data-ic="kodi" data-c="#17b2e7"><span class="lx"><span>Improvements for Elementum</span><small id="el-s" role="status"></small></span><i class="chev"></i></button></div></div>
+     <button class="li hide" id="el-row" data-sheet="sh-elem" data-ic="kodi" data-c="#17b2e7"><span class="lx"><span id="el-n">Improvements for Elementum</span><small id="el-s" role="status"></small></span><i class="chev"></i></button></div></div>
    <div><h3 class="cap">App</h3><div class="list">
      <button class="li" data-sheet="sh-look" data-ic="look" data-c="#bf5af2"><span class="lx">Appearance</span><i class="chev"></i></button>
      <button class="li" id="row-pwa" data-sheet="sh-pwa" data-ic="down2" data-c="#30b14f"><span class="lx">Install on the phone</span><i class="chev"></i></button>
@@ -494,8 +494,9 @@ body.typing nav,body.typing .now,body.typing .fbar{display:none}
   <div class="row nw" style="margin:12px 0"><button id="scr-shot">Capture</button><button id="scr-live">Live</button><button id="scr-save">Save</button></div>
   <div class="list"><label class="li"><span class="lx">Thumbnail on the Remote tab</span><input type="checkbox" class="sw" id="thumbon"></label></div></div></div>
 <div class="shareov ksheet hide" id="sh-info" data-t="About the TV"><div class="kscr"><dl class="kv" id="tvinfo"></dl><div class="info" id="tvnote"></div><button id="info-r" style="width:100%;margin-top:12px">Refresh</button></div></div>
-<div class="shareov ksheet hide" id="sh-elem" data-t="Improvements for Elementum"><div class="kscr"><div class="info" id="el-t" style="font-size:15px;margin:0 2px 12px"></div><button id="el-do" class="primary"></button><button id="el-un">Undo</button>
-  <div class="foot">Elementum and Elementum Burst are add-ons by elgatito, under the MIT license, and are not part of TV Cast. The improvements revise the Brazilian Portuguese texts and show the countries in Portuguese, only in the copy installed on the computer. You can undo them at any time.</div></div></div>
+<div class="shareov ksheet hide" id="sh-elem" data-t="Improvements for Elementum"><div class="kscr"><div class="info" id="el-t" role="status" style="font-size:15px;margin:0 2px 12px"></div><button id="el-in" class="primary hide">Install</button><button id="el-do" class="primary"></button><button id="el-un">Undo</button>
+  <div class="foot hide" id="el-fi">Elementum is an add-on by elgatito, under the MIT license, and is not part of TV Cast. Kodi downloads the latest version from the official repository of the project, which also brings the updates.</div>
+  <div class="foot" id="el-fp">Elementum and Elementum Burst are add-ons by elgatito, under the MIT license, and are not part of TV Cast. The improvements revise the Brazilian Portuguese texts and show the countries in Portuguese, only in the copy installed on the computer. You can undo them at any time.</div></div></div>
 <div class="shareov ksheet hide" id="sh-look" data-t="Appearance"><div class="kscr"><div class="seg" id="lk-style" role="group" aria-label="Style"><button data-v="glass">Liquid Glass</button><button data-v="classic">Classic</button></div>
   <h3 class="cap"><b>Color</b><span id="lk-hn"></span></h3><div class="sws" id="lk-hue" role="radiogroup" aria-label="Color"></div><input type="range" id="lk-tone" min="22" max="330" aria-label="Another tone">
   <h3 class="cap"><b>Background</b><span id="lk-bn"></span></h3><div class="sws" id="lk-bg" role="radiogroup" aria-label="Background"></div>
@@ -1659,10 +1660,16 @@ $("#row-pwa").classList.toggle("hide",$("#pwasec").classList.contains("hide"));
 // AirPlay receiver of the computer
 let rxT=0,dlT=0;
 $("#dl-tv").onchange=async e=>{const on=e.target.checked;buzz();dlT=Date.now()+1500;const j=await act({do:"playctl",cmd:"down_tv",value:on});if(!j.ok){dlT=0;e.target.checked=!on}};
+let elNone=null;
 function elState(e){if(!e){sheetClose("#sh-elem");return}
+ const no=e.state==="none",n=no?tr("Install Elementum"):tr("Improvements for Elementum");$("#el-n").textContent=n;$("#sh-elem .shh b").textContent=n;$("#sh-elem").setAttribute("aria-label",n);
+ $("#el-fi").classList.toggle("hide",!no);$("#el-fp").classList.toggle("hide",no);$("#el-in").classList.toggle("hide",!no||!!e.why&&!e.can.length);
+ if(elNone&&!no)toast(tr("Elementum installed"));if(elNone&&no&&!e.step&&e.why)toast(e.why);const say=v=>{if($("#el-t").textContent!==v)$("#el-t").textContent=v};elNone=no&&!!e.step;
+ if(no){$("#el-s").textContent=e.step||tr("Not installed");say(e.step||e.why||tr("Adds movies and TV shows to Kodi."));const b=$("#el-in");b.disabled=!!e.step;b.textContent=e.step?tr("Installing…"):tr("Install");$("#el-do").classList.add("hide");$("#el-un").classList.add("hide");return}
  $("#el-s").textContent={on:tr("Applied"),off:tr("Not applied"),old:tr("There is a new version"),other:tr("Do not work with the installed version")}[e.state];
- $("#el-t").textContent={on:tr("The improvements are applied."),off:tr("The improvements are not applied."),old:tr("There is a new version of the improvements."),other:tr("The improvements do not work with the installed version of Elementum.")}[e.state];
+ say({on:tr("The improvements are applied."),off:tr("The improvements are not applied."),old:tr("There is a new version of the improvements."),other:tr("The improvements do not work with the installed version of Elementum.")}[e.state]);
  const d=$("#el-do");d.textContent=e.state==="old"?tr("Update"):tr("Apply");d.classList.toggle("hide",!e.can.includes("apply"));$("#el-un").classList.toggle("hide",!e.can.includes("undo"))}
+$("#el-in").onclick=async()=>{const b=$("#el-in");buzz();b.disabled=true;const j=await act({do:"elem",cmd:"install"});if(!j.ok)b.disabled=false};
 for(const [b,cmd] of[["#el-do","apply"],["#el-un","undo"]])$(b).onclick=async()=>{const l=[$("#el-do"),$("#el-un")];buzz();l.forEach(x=>x.disabled=true);try{const j=await act({do:"elem",cmd});if(j.ok){sheetClose("#sh-elem");toast(j.text)}}finally{l.forEach(x=>x.disabled=false)}};
 let gpT=0;
 let mcT=0;$("#mc-on").onchange=async e=>{const on=e.target.checked;buzz();mcT=Date.now()+1500;const j=await act({do:"mediactl",on});if(!j.ok){mcT=0;e.target.checked=!on}};
