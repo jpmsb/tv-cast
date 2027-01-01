@@ -1,7 +1,7 @@
-"""Installs, updates and removes TV Cast in the folder of the user, without root. Opened by install.sh and uninstall.sh.
+"""Installs, updates and removes TV Cast in the folder of the user. Opened by install.sh and uninstall.sh.
 
-Nothing is installed in the system: for what is missing, it only shows the command."""
-import argparse, ctypes, hashlib, importlib, os, re, shlex, shutil, signal, subprocess, sys, time
+What is missing in the system is installed by its package manager, with the command shown and only if the user agrees."""
+import argparse, configparser, ctypes, hashlib, importlib, os, re, shlex, shutil, signal, subprocess, sys, time
 from pathlib import Path
 
 import elempatch, entries, kodilink, tvcast
@@ -41,7 +41,7 @@ def typelib(**want):
         import gi
         for n, v in want.items(): gi.require_version(n, v)
         return True
-    except (ImportError, ValueError): return False
+    except (ImportError, ValueError, AttributeError): return False          # an empty gi folder, left by other packages, imports too
 
 
 def command(*names): return all(shutil.which(n) for n in names)
@@ -78,11 +78,14 @@ def needs():
         ("Kodi", tr("movies and TV shows of the computer"), False, command("kodi"), P("kodi", "kodi", "kodi", "kodi"))]
 
 
+def os_release():
+    try: return {k: v.strip("\"'") for k, v in (l.split("=", 1) for l in Path("/etc/os-release").read_text().splitlines() if "=" in l)}
+    except OSError: return {}
+
+
 def system():
     """The distribution and the ones it derives from."""
-    try: t = dict(l.split("=", 1) for l in Path("/etc/os-release").read_text().splitlines() if "=" in l)
-    except OSError: return [""]
-    return " ".join(t.get(k, "").strip('"') for k in ("ID", "ID_LIKE")).split() or [""]
+    t = os_release(); return " ".join(t.get(k, "") for k in ("ID", "ID_LIKE")).split() or [""]
 
 
 def family():
@@ -105,12 +108,12 @@ def get(packages):
     return {"suse": "sudo zypper install ", "fedora": "sudo dnf install ", "debian": "sudo apt install ", "arch": "sudo pacman -Syu --needed "}[f] + names if f and names else ""
 
 
-def ask(text, default, auto=False):
+def ask(text, default, auto=False, eof=None):
     """A yes or no question. Without a terminal, or with --yes, the default is the answer."""
     if auto or not sys.stdin.isatty(): return default
     while True:
         try: a = input(f"{text} [{tr('Y/n') if default else tr('y/N')}] ").strip().lower()
-        except EOFError: return default
+        except EOFError: print(); return default if eof is None else eof
         if not a: return default
         if a[0] in ("y", tr("y")): return True
         if a[0] in ("n", tr("n")): return False
@@ -120,21 +123,85 @@ def say(text="", mark="  "): print(f"{mark} {text}" if text else "", flush=True)
 
 
 def check():
-    """Shows what is missing. Returns whether the app can work."""
+    """Shows what is missing and returns it: name, whether the app cannot work without it, and the packages."""
     print(tr("Checking this computer")); lack = []
     for name, use, must, ok, packages in needs():
         say(f"{name}: {use}" + ("" if ok else " (" + (tr("missing") if must else tr("missing, optional")) + ")"), "✓" if ok else "✗" if must else "-")
-        if not ok: lack.append((must, packages))
+        if not ok: lack.append((name, must, packages))
     if "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", "") or os.environ.get("XDG_SESSION_TYPE") != "wayland": say(tr("TV Cast was made for KDE Plasma on Wayland. Elsewhere, casting the screen and controlling the computer may not work."), "!")
     if lack:
-        cmd = get([p for _, p in lack]); print()
-        if family() == "suse": say(tr("First, turn on the Packman repository, which has the H.264 encoder and the complete FFmpeg."))
-        if family() == "fedora": say(tr("First, turn on the RPM Fusion repository, which has the H.264 encoder, the complete FFmpeg and Kodi."))
-        say(tr("To install what is missing, run:") if cmd else tr("Install what is missing with the package manager of your system."))
-        if cmd: say(f"    {cmd}")
-        if system()[0] == "debian" and not library("libfdk-aac.so.2"): say(tr("The fdk-aac library is in the non-free component of Debian. With it turned on, run:")); say("    sudo apt install libfdk-aac2t64")
-        if family() == "fedora" and command("ffmpeg"): say(tr("To replace the reduced FFmpeg:")); say("    sudo dnf swap ffmpeg-free ffmpeg --allowerasing")
-    print(); return not any(m for m, _ in lack)
+        cmds = steps(lack); print()
+        if repo := missing_repository(lack): say(repo[1]); say("    " + repo[2]) if repo[2] else None
+        say(tr("To install what is missing, run:") if cmds else tr("Install what is missing with the package manager of your system."))
+        for c in cmds: say("    " + c)
+        if system()[0] == "debian" and any(n == "fdk-aac" for n, *_ in lack) and "libfdk" not in " ".join(cmds): say(tr("The fdk-aac library is in the non-free component of Debian. With it turned on, run:")); say("    sudo apt install libfdk-aac2")
+    print(); return lack
+
+
+def repository(name, on=True):
+    """The alias of a repository of packages that is turned on, or off, found by its name or address."""
+    for p in [*Path("/etc/yum.repos.d").glob("*.repo"), *Path("/etc/zypp/repos.d").glob("*.repo")]:
+        c = configparser.ConfigParser(interpolation=None, strict=False)
+        try: c.read_string(p.read_text(errors="replace"))
+        except (OSError, configparser.Error): continue
+        for s in c.sections():
+            if s.endswith(("-debuginfo", "-debug", "-source")) or name not in " ".join((s, *(c[s].get(k, "") for k in ("baseurl", "mirrorlist", "metalink")))).lower(): continue
+            if (c[s].get("enabled", "1").strip().lower() in ("1", "true", "yes", "on")) == on: return s
+    return ""
+
+
+def image():
+    """Systems that come as a whole image do not install packages in the usual way."""
+    return Path("/run/ostree-booted").exists() or bool(os.statvfs("/usr").f_flag & os.ST_RDONLY) or command("transactional-update")
+
+
+APART = {"fedora": ("rpmfusion-free", {"H.264", "FFmpeg", "Kodi"}), "suse": ("packman", {"H.264", "FFmpeg", "Kodi"})}      # what Fedora and openSUSE do not have
+
+
+def missing_repository(lack):
+    """The repository that has to be on before the packages are found: name, explanation and the command that turns it on, when known."""
+    f = family(); name, what = APART.get(f, ("", ())); t = os_release(); ident, v = system()[0], t.get("VERSION_ID", "")
+    if not any(n in what for n, *_ in lack) or repository(name) or image(): return ""
+    off = shlex.quote(repository(name, False))
+    if f == "fedora": return "RPM Fusion", tr("First, turn on the RPM Fusion repository, which has the H.264 encoder, the complete FFmpeg and Kodi."), f"sudo dnf config-manager setopt {off}.enabled=1" if off != "''" else f"sudo dnf install https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-{v}.noarch.rpm" if ident == "fedora" and v.isdigit() else ""
+    return "Packman", tr("First, turn on the Packman repository, which has the H.264 encoder, the complete FFmpeg and Kodi."), f"sudo zypper modifyrepo --enable {off}" if off != "''" else "sudo zypper addrepo -cfp 90 https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Tumbleweed/ packman" if ident == "opensuse-tumbleweed" else ""
+
+
+def steps(lack):
+    """The commands that install what is missing. Fedora and openSUSE come with a reduced FFmpeg, which has to be replaced."""
+    f = family(); cmd = "" if image() else get([p for *_, p in lack]); ffmpeg = any(n == "FFmpeg" for n, *_ in lack)
+    if not cmd: return []
+    if f == "debian": return ["sudo apt update", cmd]
+    if f == "fedora" and ffmpeg: return [cmd.replace("install ", "install --allowerasing ", 1)]
+    if f == "suse" and ffmpeg and command("ffmpeg"): return [f"sudo zypper dist-upgrade --from {shlex.quote(repository('packman') or repository('packman', False) or 'packman')} --allow-vendor-change", cmd]
+    return [cmd]
+
+
+def run(cmd):
+    """Runs a command that was shown. The package manager lists the changes and asks before doing them."""
+    print(f"\n$ {cmd}", flush=True)
+    try: p = subprocess.Popen(shlex.split(cmd)); code = p.wait()
+    except OSError: code = 127
+    except KeyboardInterrupt: p.wait(); raise
+    if code == 0 or "zypper" in cmd and code in (102, 103, 106, 107): return True          # zypper finished, with something to tell
+    print(); say(tr("The command did not finish, for the reason above."), "✗"); return False
+
+
+def offer(lack, auto=False):
+    """Offers to run the commands for what is missing. Returns whether something may have changed."""
+    if auto or not sys.stdin.isatty() or not command("sudo") or not steps(lack): return False
+    must = [x for x in lack if x[1]]; extra = ", ".join(n for n, m, _ in lack if not m)
+    if not ask(tr("Install what is missing now, with the commands above? It asks for the administrator password") if must else tr("Install the optional parts now, with the commands above? It asks for the administrator password"), bool(must), eof=False): return False
+    if must and extra and not ask(tr("Include the optional parts? {names}", names=extra), True): lack = must
+    repo = missing_repository(lack)
+    if repo and not (repo[2] and ask(tr("Turn on the {name} repository? Volunteers keep it, apart from your system", name=repo[0]), False)):
+        repo, lack = "", [x for x in lack if x[0] not in APART[family()][1]]          # the rest does not need it
+    if not steps(lack): return False
+    if repo and not run(repo[2]): return True
+    if family() == "debian": run("sudo apt update")          # an old source that fails does not stop the others, and the names are known only after it
+    for c in steps(lack):
+        if c != "sudo apt update" and not run(c): break
+    return True
 
 
 def running(installed=True):
@@ -277,9 +344,12 @@ def firewall():
 
 def install(a):
     if SRC == TARGET.resolve(): print(tr("This is the installed copy. To update, run install.sh from the new download.")); return 1
-    print(tr("TV Cast goes to {path}. Nothing is changed in the system, and the root password is never asked.", path=TARGET)); print()
-    ok = check()
+    offered = os.environ.pop("TVCAST_OFFERED", "")                 # the second time, after the commands
+    if not offered: print(tr("TV Cast goes to {path}. Nothing is changed in the system without asking you.", path=TARGET)); print()
+    lack = check(); ok = not any(must for _, must, _ in lack)
     if a.check: return 0 if ok else 1
+    if not offered and offer(lack, a.yes):          # starts again, since the system may even have another Python now
+        print(flush=True); os.execve(sys.executable, [sys.executable, "-B", *sys.argv], {**os.environ, "TVCAST_OFFERED": "1"})
     if not ok and not ask(tr("The app will not work without what is missing. Install it anyway?"), False, a.yes): return 1
     if elsewhere(): return 1
     again = bool(running())
@@ -326,7 +396,7 @@ def uninstall(a):
 
 
 def main():
-    p = argparse.ArgumentParser(prog="install.sh", description=tr("Installs, updates or removes TV Cast in your user folder, without root"))
+    p = argparse.ArgumentParser(prog="install.sh", description=tr("Installs, updates or removes TV Cast in your user folder"))
     p.add_argument("--yes", action="store_true", help=tr("does not ask anything and uses the default answers")); p.add_argument("--check", action="store_true", help=tr("only shows what is missing in this computer")); p.add_argument("--uninstall", action="store_true", help=tr("removes the app"))
     a = p.parse_args()
     try: return uninstall(a) if a.uninstall else install(a)
