@@ -247,6 +247,11 @@ class CastOutputTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(qt, "CACHE", Path(d)), mock.patch.object(qt, "ui", lambda f, *a: f(*a)): qt.Win._read_cast(w, p)
         w._cast_started.assert_called_once_with(); self.assertEqual(w.set_info.call_args_list[0].args, ("Casting",)); self.assertEqual(w.set_info.call_count, 2); self.assertAlmostEqual(w._net_failed, time.monotonic() - 5.2, delta=1)
 
+    def test_warning_of_the_missing_sound_is_not_covered_by_the_bitrate(self):
+        w = mock.Mock(_net_failed=None); p = mock.Mock(returncode=0, stdout=["@@NOSOUND\n", "Casting without sound.\n", "[ABR] rate 8000 -> 6000 kbps\n"])
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(qt, "CACHE", Path(d)), mock.patch.object(qt, "ui", lambda f, *a: f(*a)): qt.Win._read_cast(w, p)
+        self.assertEqual([c.args[0] for c in w.set_info.call_args_list], ["Casting without sound."])
+
 
 class SystemThemeTest(unittest.TestCase):
     class App(QObject):
