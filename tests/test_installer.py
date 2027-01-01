@@ -71,7 +71,7 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual((self.target / "app/tvcast_qt.py").read_text(), "1"); self.target.rename(ins.OLD); self.go(); self.assertEqual((self.target / "app/tvcast_qt.py").read_text(), "2"); self.assertEqual([p.name for p in self.target.parent.iterdir() if "tvcast" in p.name], ["tvcast"])
 
     def test_a_part_that_does_not_build_does_not_stop_the_rest(self):
-        with mock.patch.object(ins.subprocess, "run", return_value=mock.Mock(returncode=1)): self.assertEqual(self.go(), 0)
+        with mock.patch.object(ins.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="")): self.assertEqual(self.go(), 0)
         self.assertIn("could not be built", self.out)
 
     def test_app_that_does_not_close(self):
@@ -140,7 +140,7 @@ class InstallerTest(unittest.TestCase):
 class SoundLibraryTest(unittest.TestCase):
     def test_missing_sound_library_is_optional_and_told_apart_on_debian(self):
         for ident, told in (("debian", True), ("fedora", False)):
-            with mock.patch.object(ins, "library", return_value=False), mock.patch.object(ins, "system", return_value=[ident]), mock.patch.object(ins, "pick", lambda names: [n for n in names if n[-1] != "|"]), mock.patch("builtins.print") as out: ins.check()
+            with mock.patch.object(ins, "library", return_value=False), mock.patch.object(ins, "system", return_value=[ident]), mock.patch.object(ins, "pick", lambda names: [n.split("|")[0] for n in names if n[-1] != "|"]), mock.patch("builtins.print") as out: ins.check()
             text = "\n".join(str(c.args[0]) for c in out.call_args_list if c.args); self.assertIn("- fdk-aac: sound over AirPlay (missing, optional)", text); self.assertEqual("non-free" in text, told); self.assertNotIn("|", text)
         self.assertFalse(ins.library("libtvcast-missing.so.1")); self.assertTrue(ins.library("libc.so.6"))
 
