@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds doubletake, the AirPlay 2 sender, with the changes of TV Cast. Needs git, Go, gcc, pkg-config and the development files of fdk-aac.
+# Builds doubletake, the AirPlay 2 sender, with the changes of TV Cast. Needs git, Go and gcc. The fdk-aac library of the system is opened when the sound starts.
 # Code and license of doubletake: LGPL-3.0-or-later. SOURCES keeps a copy of the sources in that folder.
 set -e
 cd "$(dirname "$0")"
