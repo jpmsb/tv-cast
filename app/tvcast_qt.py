@@ -19,7 +19,7 @@ from i18n import tr, trn
 import tvcast, webui, ytkb, gshort, playto, airrecv, pcremote, pwfocus, netlog, pcscreen
 from entries import APP_ID, fix_autostart, install_launcher, set_autostart
 from qrcode_min import qr_matrix
-import elempatch, gamepad, koditv, kodilink, kodiwidget, mpris, wake
+import eleminstall, elempatch, gamepad, koditv, kodilink, kodiwidget, mpris, wake
 from phone import Phone
 from tv import mac_of, my_ip, wake_on_lan
 from tv.webos import WebOS
@@ -670,17 +670,20 @@ class SeekSlider(QSlider):
 
 
 class ElementumRow(QWidget):
-    """Optional improvements for the Elementum of this computer. Offered once, and always available here afterwards. `elem` in the settings
+    """Elementum of this computer: installs it, if it is not there, and keeps its optional improvements. They are offered once, and always available here afterwards. `elem` in the settings
     keeps the answer: "yes", "no" or nothing while it was not asked."""
     def __init__(self, win):
         super().__init__(); self.win = win; self.ask = None; self.what = ""; h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); self.lbl = QLabel(""); self.lbl.setObjectName("cap"); self.lbl.setWordWrap(True)
-        self.do = QPushButton(); self.do.clicked.connect(lambda: self.confirm("apply")); self.undo = QPushButton(tr("Undo")); self.undo.clicked.connect(lambda: self.confirm("undo"))
+        self.do = QPushButton(); self.do.clicked.connect(lambda: self.confirm("install" if self.none else "apply")); self.none = False; self.undo = QPushButton(tr("Undo")); self.undo.clicked.connect(lambda: self.confirm("undo"))
         h.addWidget(self.lbl, 1); h.addWidget(self.do); h.addWidget(self.undo); self.refresh()
 
     def refresh(self):
         st = self.win.elem_state(True); self.setVisible(bool(st))
         if self.ask and self.what not in (st or {}).get("can", ()): self.ask.close()          # already done from the phone
         if not st: return
+        self.none = st["state"] == "none"
+        if self.none:
+            self.lbl.setText("Elementum: " + (st["step"] or st["why"]) if st["step"] or st["why"] else tr("Elementum: not installed.")); self.do.setText(tr("Install…")); self.do.setVisible("install" in st["can"]); self.undo.hide(); return
         self.lbl.setText({"on": tr("Elementum: improvements applied."), "off": tr("Elementum: there are optional improvements for Brazilian Portuguese."), "old": tr("Elementum: there is a new version of the improvements."),
                           "other": tr("Elementum: the improvements do not work with the installed version.")}[st["state"]])
         self.do.setText(tr("Update…") if st["state"] == "old" else tr("Apply…")); self.do.setVisible("apply" in st["can"]); self.undo.setVisible("undo" in st["can"])
@@ -692,12 +695,14 @@ class ElementumRow(QWidget):
 
     def confirm(self, what, text=""):
         if self.ask: return self.ask.raise_()
-        self.what = what; b = self.ask = QMessageBox(QMessageBox.Icon.Question, "Elementum", text or (tr("Apply the optional improvements to Elementum?") if what == "apply" else tr("Undo the improvements and go back to the original files of Elementum?")), parent=self.window())
-        b.setInformativeText(tr("Elementum and Elementum Burst are add-ons by elgatito, under the MIT license, and are not part of TV Cast. The improvements revise the Brazilian Portuguese texts and show the countries in Portuguese, only in the copy installed on this computer. You can undo them at any time."))
-        yes = b.addButton(tr("Apply") if what == "apply" else tr("Undo"), QMessageBox.ButtonRole.AcceptRole); b.addButton(tr("Not now"), QMessageBox.ButtonRole.RejectRole); b.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.what = what; b = self.ask = QMessageBox(QMessageBox.Icon.Question, "Elementum", text or (tr("Install Elementum in Kodi?") if what == "install" else tr("Apply the optional improvements to Elementum?") if what == "apply" else tr("Undo the improvements and go back to the original files of Elementum?")), parent=self.window())
+        b.setInformativeText(tr("Elementum is an add-on by elgatito, under the MIT license, and is not part of TV Cast. Kodi downloads the latest version from the official repository of the project, which also brings the updates.") if what == "install" else tr("Elementum and Elementum Burst are add-ons by elgatito, under the MIT license, and are not part of TV Cast. The improvements revise the Brazilian Portuguese texts and show the countries in Portuguese, only in the copy installed on this computer. You can undo them at any time."))
+        yes = b.addButton(tr("Install") if what == "install" else tr("Apply") if what == "apply" else tr("Undo"), QMessageBox.ButtonRole.AcceptRole); b.addButton(tr("Not now"), QMessageBox.ButtonRole.RejectRole); b.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         def end(_):
             self.ask = None
-            if b.clickedButton() is yes: self.win.say_toast(self.win.elem_run(what)[1])
+            if b.clickedButton() is yes:
+                text = self.win.elem_run(what)[1]
+                if text: self.win.say_toast(text)
             elif what == "apply" and (self.win.elem_state(True) or {}).get("state") == "off": tvcast.save_cfg(elem="no")
         b.finished.connect(end); b.open()
 
@@ -788,7 +793,7 @@ class PlayWidget(QWidget):
     def kodi_install(self):
         try: kodilink.install()
         except OSError as e: return self.win.say_toast(tr("Could not install the add-on: {error}", error=e))
-        self.kodi_refresh(); self.win.say_toast(tr("Add-on copied. Restart Kodi and turn it on in Add-ons > My add-ons > Services > TV Cast"))
+        self.kodi_refresh(); self.elem.refresh(); self.win._web_changed(); self.win.say_toast(tr("Add-on copied. Restart Kodi and turn it on in Add-ons > My add-ons > Services > TV Cast"))
 
     @staticmethod
     def fmt(t): t = int(max(0, t)); return f"{t // 3600}:{t // 60 % 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
@@ -2458,9 +2463,9 @@ class Win(QMainWindow):
         self.player.sub_media = str(tvcast.load_cfg().get("sub_media") or "")
         self.player.on_media = lambda: ui(lambda: tvcast.save_cfg(sub_media=self.player.sub_media, sub_delay=self.player.sub_delay))
         self._awake = None; self.klink = kodilink.KodiLink(self.player, self._kodi_ready)
-        self.klink.nav.on_open = self._kodi_home
+        self.klink.nav.on_open = self._kodi_home; self.eput = eleminstall.Install(self.klink.nav, lambda new, err: ui(lambda: self._elem_changed(new, err)))
         try: self.klink.start()
-        except OSError as e: self.klink = None; print("Kodi:", e, file=sys.stderr)
+        except OSError as e: self.klink = self.eput = None; print("Kodi:", e, file=sys.stderr)
 
     # ---- mirror of the Kodi navigation for the phone and the Kodi tab
     def _kodi_home(self):
@@ -2520,14 +2525,26 @@ class Win(QMainWindow):
         self._web_changed()
 
     def elem_state(self, now=False):
-        """Improvements for Elementum, or None without Elementum. The files are looked at again after 5 s, or at once with `now`."""
+        """Improvements for Elementum, or its installation while it is not in Kodi. None without Kodi. The files are looked at again after 5 s, or at once with `now`."""
         if not koditv.available(): return None
-        t = time.monotonic()
-        if now or t - getattr(self, "_elem_t", -9) > 5: self._elem = elempatch.status(); self._elem_t = t
+        t = time.monotonic(); put = self.eput
+        if now or t - getattr(self, "_elem_t", -9) > 5: self._elem = put.state() if put and (put.step or not elempatch.there()) else elempatch.status(); self._elem_t = t
         return self._elem
 
+    def _elem_changed(self, new, err):
+        """Step of the installation of Elementum. `new`: it has just been installed. `err`: why it was not."""
+        if new and tvcast.load_cfg().get("elem") == "yes": tvcast.save_cfg(elem="")          # the improvements of the previous copy are gone
+        row = getattr(getattr(self, "playtab", None), "elem", None)
+        if row: row.refresh()
+        else: self.elem_state(True)
+        if new or err: self.say_toast(err or tr("Elementum installed"))
+        if new and row and row.isVisible(): row.offer()
+        self._web_changed()
+
     def elem_run(self, what):
-        """Applies or undoes the improvements. Returns whether it worked and the text to show."""
+        """Installs Elementum, in the background, or applies or undoes its improvements. Returns whether it worked and the text to show."""
+        if what == "install":
+            err = self.eput.start() if self.eput else tr("Kodi is not connected to TV Cast"); return not err, err
         try: elempatch.run(what); err = ""
         except OSError as e: err = str(e.strerror or e)
         if not err: tvcast.save_cfg(elem="yes" if what == "apply" else "no")
