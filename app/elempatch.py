@@ -99,6 +99,11 @@ def write(files):
         for t in [*ready.values(), *back.values()]: Path(t).unlink(missing_ok=True)
 
 
+def there():
+    """Whether Elementum itself is installed. Burst may stay without it."""
+    return (KODI / "addons" / IDS[0] / "addon.xml").is_file()
+
+
 def ours(ident): return next(iter(sorted(PATCHES.glob(ident + "-*.patch"), reverse=True)), None)
 
 
