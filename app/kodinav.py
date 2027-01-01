@@ -37,7 +37,7 @@ def is_media(it): return bool(it and len(it) > 4 and it[4].get("t") and (it[2] o
 
 class NavHub:
     def __init__(self):
-        self.cv = threading.Condition(); self.wl = threading.Lock(); self.watch_l = threading.Lock(); self.conn = None; self.on_open = None; self.casting = lambda: (); self.listeners = []; self.watchers = 0
+        self.cv = threading.Condition(); self.wl = threading.Lock(); self.watch_l = threading.Lock(); self.conn = None; self.on_open = self.on_elem = None; self.casting = lambda: (); self.listeners = []; self.watchers = 0
         self.want = self.steps = None; self.app = "off"; self.mon = None; self.lost = time.monotonic()        # want: "opening" or "closing" and since when, while a request from here is running
         self.st = None; self.g = 0; self.kgen = None; self.items = {}; self.recent = []; self.ver = 0; self.msg = (0, ""); self.arts = {}; self.last = self.pick = None; self.down = kodidown.Downloads(self._down)        # last: item the open window came from, which gives the cover and the name to the menu and the progress
 
@@ -72,6 +72,9 @@ class NavHub:
         for fn in list(self.listeners): fn()
 
     def _take(self, d, c):
+        if "elem" in d:            # steps of the installation of Elementum
+            if self.conn is c and self.on_elem and isinstance(d["elem"], dict): self.on_elem(d["elem"])
+            return
         with self.cv:
             if self.conn is not c: return
             if "st" in d:
