@@ -35,6 +35,7 @@ class Core:
     def kodi_nav(self): return self.nav
     def play_state(self): return {"active": False, "state": "IDLE"}
     def pwa_icon(self, n): return b""
+    def kodi_art(self, key): return None
     def take(self, d): self.calls.append(d); return dict(self.reply)
     def wake_for(self, d): return None
     def screen_action(self, show): return self.take({"do": "screen", "show": show})
