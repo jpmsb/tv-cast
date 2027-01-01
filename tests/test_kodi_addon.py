@@ -1,5 +1,5 @@
 """Kodi add-on, with Kodi itself replaced by stubs."""
-import json, os, re, sys, tempfile, threading, time, types, unittest
+import io, json, os, re, sys, tempfile, threading, time, types, unittest, zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -10,7 +10,7 @@ sys.path[:0] = [str(ROOT / "app"), str(ADDON)]
 for name in ("xbmc", "xbmcaddon", "xbmcgui", "xbmcvfs", "xbmcplugin"): sys.modules[name] = mock.MagicMock(name=name)
 for mod, cls in (("xbmc", "Player"), ("xbmc", "Monitor"), ("xbmcgui", "WindowDialog")): setattr(sys.modules[mod], cls, type(cls, (), {}))
 sys.modules["xbmcaddon"].Addon.return_value.getAddonInfo.return_value = "/x"
-import covers, kodinav, nav, service, sources, trail
+import covers, elementum_install, kodinav, nav, service, sources, trail
 
 service.rpc = lambda *a, **k: {}
 service.tr = str
@@ -116,6 +116,71 @@ class MirrorTest(unittest.TestCase):
         gui.getCurrentWindowId.return_value, gui.getCurrentWindowDialogId.return_value = 10000, nav.CONFIRM; got = []
         for yes, text in (("Yes (15 s)", "Keep?"), ("Yes (14 s)", "Keep?"), ("Yes (14 s)", "Delete?")): shown["Control.GetLabel(11)"], shown["Control.GetLabel(9)"] = yes, text; n.look(); got.append((n.gen, n.state["buttons"][0]))
         self.assertEqual(got, [(1, [11, "Yes (15 s)"]), (1, [11, "Yes (14 s)"]), (2, [11, "Yes (14 s)"])]); self.assertEqual(n.send.call_count, 3)
+
+
+class InstallElementumTest(unittest.TestCase):
+    """Kodi here only installs after the question is answered, and only once it has read the repository."""
+    def setUp(self):
+        self.m = elementum_install; self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup); self.has = {}; self.dlg = self.m.NONE; self.body = ""; self.said = []; self.clock = time.time(); self.asks = 0; self.refuse = False; self.ready_at = 2; self.fetched = []; self.slow = 0
+        mon = mock.Mock(); mon.waitForAbort.side_effect = self.tick; self.i = self.m.Install(self.rpc, lambda **d: self.said.append(d), mon, lambda: self.playing); self.playing = self.gone = False
+        for o, k, v in ((self.m, "fetch", lambda check: self.fetched.append(1) or self.zip()), (self.m.time, "time", lambda: self.clock), (self.i, "reach", lambda *a: self.up)): p = mock.patch.object(o, k, v); p.start(); self.addCleanup(p.stop)
+        self.up = True; sys.modules["xbmcvfs"].translatePath.return_value = self.tmp.name; gui.getCurrentWindowDialogId.side_effect = lambda: self.dlg; xbmc.getInfoLabel.side_effect = lambda k: self.body; xbmc.executebuiltin.side_effect = self.builtin
+        for f in (gui.getCurrentWindowDialogId, xbmc.getInfoLabel, xbmc.executebuiltin): self.addCleanup(setattr, f, "side_effect", None)
+
+    def tick(self, s):
+        self.clock += s
+        if self.dlg == self.m.PROGRESS and self.slow and self.clock > self.until: self.dlg = self.m.NONE; self.has["plugin.video.elementum"] = True
+        return self.gone
+
+    def zip(self, name="repository.elementumorg/addon.xml", text='<addon id="repository.elementumorg">'):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z: z.writestr(name, text)
+        return b.getvalue()
+
+    def rpc(self, method, addonid, **k):
+        if method == "Addons.SetAddonEnabled": self.has[addonid] = True; return "OK"
+        return {"addon": {"enabled": self.has[addonid]}} if addonid in self.has else None
+
+    def builtin(self, cmd):
+        if cmd == "UpdateLocalAddons" and os.path.isfile(self.tmp.name + "/repository.elementumorg/addon.xml"): self.has["repository.elementumorg"] = False
+        elif cmd.startswith("InstallAddon"):
+            self.asks += 1
+            if self.asks >= self.ready_at: self.dlg, self.body = self.m.CONFIRM, "To use this feature you must download an add-on:\nElementum\nWould you like to?"
+        elif cmd.startswith("SendClick"):
+            self.dlg = self.m.PROGRESS if self.slow else self.m.NONE; self.until = self.clock + self.slow
+            if not self.refuse and not self.slow: self.has["plugin.video.elementum"] = True
+
+    def test_installs_from_nothing_and_answers_only_its_own_question(self):
+        self.i.run(); self.assertEqual(self.said, [{"step": "repo"}, {"step": "kodi"}, {"step": "start"}, {"step": "done"}]); self.assertEqual(self.has, {"repository.elementumorg": True, "plugin.video.elementum": True}); self.assertEqual((self.asks, os.listdir(self.tmp.name)), (2, ["repository.elementumorg"]))
+
+    def test_slow_connection_is_waited_for(self):
+        self.slow = 900; self.i.run(); self.assertEqual(self.said[-1], {"step": "done"}); self.assertGreater(self.said.count({"step": "kodi"}), 10)
+
+    def test_damaged_copy_of_the_repository_is_replaced(self):
+        os.mkdir(self.tmp.name + "/repository.elementumorg"); open(self.tmp.name + "/repository.elementumorg/junk", "w").close(); self.i.run(); self.assertEqual((self.said[-1], self.fetched, os.listdir(self.tmp.name + "/repository.elementumorg")), ({"step": "done"}, [1], ["addon.xml"]))
+
+    def test_second_request_tells_where_the_first_one_is(self):
+        n = object.__new__(nav.Nav); n.send = mock.Mock(); n.inst = mock.Mock(); n.goal = None; n.tell_install(step="kodi"); n.command({"install": "elementum"}); self.assertEqual(n.send.mock_calls, [mock.call(elem={"step": "kodi"})] * 2)
+
+    def test_question_of_another_add_on_is_left_alone(self):
+        self.ready_at = 99; self.has["repository.elementumorg"] = True; end = self.clock + 400
+        def ask(cmd):
+            if cmd.startswith("InstallAddon"): self.dlg, self.body = self.m.CONFIRM, "Would you like to enable this add-on?\nElementumOrg repository"
+            self.assertFalse(cmd.startswith("SendClick"))
+        xbmc.executebuiltin.side_effect = ask; self.i.run(); self.assertEqual(self.said[-1], {"err": "kodi"}); self.assertLess(self.clock, end)
+
+    def test_reasons(self):
+        for change, err in (({"playing": True}, "playing"), ({"dlg": 10101}, "dialog"), ({"up": False}, "busy"), ({"refuse": True}, "kodi"), ({"gone": True}, "closed")):
+            with self.subTest(err):
+                keep = {k: getattr(self, k) for k in change}; self.has = {}; self.said.clear(); self.asks = 0; vars(self).update(change); self.i.run(); vars(self).update(keep); self.dlg = self.m.NONE; self.assertEqual(self.said[-1], {"err": err})
+
+    def test_only_turns_on_what_is_already_there(self): self.has["plugin.video.elementum"] = False; self.i.run(); self.assertEqual((self.said, self.asks), ([{"step": "start"}, {"step": "done"}], 0)); self.assertTrue(self.has["plugin.video.elementum"])
+
+    def test_strange_file_leaves_nothing_behind(self):
+        for name, text in (("../x", ""), ("repository.elementumorg/../../x", ""), ("other/addon.xml", ""), ("repository.elementumorg/addon.xml", '<addon id="other">')):
+            with self.subTest(name), self.assertRaises(self.m.Stop): self.m.unpack(self.zip(name, text), self.tmp.name)
+        with self.assertRaises(zipfile.BadZipFile): self.m.unpack(b"<html>", self.tmp.name)
+        self.assertEqual(os.listdir(self.tmp.name), [])
 
 
 def strings(lang):
