@@ -27,6 +27,7 @@
  "[NET] sending stopped after {s} s: {error}": "[NET] envio interrompido após {s} s: {error}",
  "[ABR] rate {old} -> {new} kbps (maximum {max})": "[ABR] taxa {old} -> {new} kbps (máximo {max})",
  "[ABR] could not adjust the encoder: {error}": "[ABR] não foi possível ajustar o codificador: {error}",
+ "Casting without sound. Install the fdk-aac library to hear it on the TV.": "Transmitindo sem som. Instale a biblioteca fdk-aac para ouvir na TV.",
  "several LG receivers on the network ({list}); use --airplay-ip": "vários receptores LG na rede ({list}); use --airplay-ip",
  "warning: AirPlay receivers found, but none is the TV: {list}": "aviso: receptores AirPlay encontrados, mas nenhum é a TV: {list}",
  "airplay/doubletake is missing (see airplay/build.sh)": "falta airplay/doubletake (veja airplay/build.sh)",
