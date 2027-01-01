@@ -7,14 +7,13 @@ VERSION=$(printf %s "$1" | tr / -); OUT="$2"
 cd "$(dirname "$0")/.."
 NAME="tvcast-$VERSION-linux-$(uname -m)"
 WORK=$(mktemp -d)
-sed -i 's/^Components: main$/Components: main non-free/; s/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
+sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
 apt-get update -qq
-apt-get install -qq -y --no-install-recommends autoconf automake cmake g++ git libtool pkg-config python3 python3-dbus dpkg-dev libfdk-aac-dev libssl-dev \
+apt-get install -qq -y --no-install-recommends autoconf automake cmake g++ git libtool pkg-config python3 python3-dbus dpkg-dev libssl-dev \
     libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libavahi-compat-libdnssd-dev libdbus-1-dev libx11-dev libxext-dev > /dev/null
-# The version of these two libraries changes between distributions, so they go inside the programs.
-rm /usr/lib/*/libfdk-aac.so
+# The version of this library changes between distributions, so it goes inside the program.
 mkdir -p "$WORK/src"
-(cd "$WORK/src" && apt-get source -qq fdk-aac libplist > /dev/null)
+(cd "$WORK/src" && apt-get source -qq libplist > /dev/null)
 (cd "$WORK"/src/libplist-*/ && NOCONFIGURE=1 ./autogen.sh && ./configure --prefix=/usr/local --disable-shared --enable-static --with-pic --without-cython && make -j "$(nproc)" install) > "$WORK/libplist.log" 2>&1 || { tail -30 "$WORK/libplist.log"; exit 1; }
 cat "$WORK"/src/libplist-*/debian/copyright "$WORK"/src/libplist-*/COPYING.LESSER > "$WORK/LICENSE.libplist"
 rm -r "$WORK"/src/*/
@@ -23,9 +22,8 @@ mkdir -p "$WORK/$NAME" "$OUT"
 git archive HEAD | tar -x -C "$WORK/$NAME"
 cd "$WORK/$NAME"
 rtc/build.sh
-CGO_LDFLAGS="-lm" SOURCES="$WORK/src/doubletake" airplay/build.sh
+SOURCES="$WORK/src/doubletake" airplay/build.sh
 SOURCES="$WORK/src/uxplay" airplay-rx/build.sh -DNO_MARCH_NATIVE=ON
-cp /usr/share/doc/libfdk-aac-dev/copyright airplay/LICENSE.fdk-aac
 cp "$WORK/LICENSE.libplist" airplay-rx/
 PYTHONPATH=app python3 -B -c "
 import installer as i
