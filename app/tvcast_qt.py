@@ -2276,7 +2276,7 @@ class Win(QMainWindow):
         self.go.setProperty("casting", on); self.go.style().unpolish(self.go); self.go.style().polish(self.go)
 
     def _read_cast(self, proc):
-        last = ""
+        last = ""; mute = False
         try:   # log of the last cast and the one before, to find out why they dropped
             CACHE.mkdir(parents=True, exist_ok=True); path = CACHE / "cast.log"
             if path.exists(): os.replace(path, CACHE / "cast.log.1")
@@ -2290,7 +2290,8 @@ class Win(QMainWindow):
                 except OSError: log = None          # disk full: keep reading, or the cast would block
             if line == "@@PIN": ui(self.ask_pin, proc); continue
             if line == "@@STARTED": ui(self._cast_started); continue
-            if line: last = line; ui(self.set_info, line[-160:])
+            if line == "@@NOSOUND": mute = True; continue
+            if line and not (mute and "[ABR]" in line): last = line; ui(self.set_info, line[-160:])      # the warning of the missing sound stays on the screen
             if CAPTURE_FAILED.search(line): self._capture_failed = True
             if "mirror session ready" in line: self._session_at = time.monotonic()
             m = NET_FAILED.search(line)
