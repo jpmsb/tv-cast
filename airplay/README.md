@@ -4,11 +4,12 @@ The AirPlay 2 mode uses [doubletake][doubletake], an AirPlay sender for Linux un
 
     ./build.sh
 
-The script downloads the revision written in `.rev`, applies `tvcast.patch` and creates the `doubletake` file here. It needs git, Go, gcc, pkg-config and the development files of fdk-aac. The installer can do this for you.
+The script downloads the revision written in `.rev`, applies `tvcast.patch` and creates the `doubletake` file here. It needs git, Go and gcc. The installer can do this for you.
 
 ## What the patch changes
 
 - Sends the sound in AAC-ELD, the only format that worked on the TV used for testing. Set `TVCAST_AIRPLAY_AACELD=0` to go back to ALAC.
+- Opens the fdk-aac library of the system when the sound starts, instead of being built with it. Without the library, only the picture is sent.
 - Uses the screen capture already opened by TV Cast, which allows the virtual monitor and avoids a second permission dialog.
 - Waits up to 5 seconds when the network or the TV stops receiving, and tells the app, which then reconnects.
 - Uses small sound buffers, so the sender does not discard the sound as late.
